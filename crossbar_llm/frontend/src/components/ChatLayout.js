@@ -196,9 +196,9 @@ function ChatLayout({
 
   // Node label to vector index names mapping
   const nodeLabelToVectorIndexNames = {
-    "SmallMolecule": "Selformer",
-    "Drug": "Selformer",
-    "Compound": "Selformer",
+    "SmallMolecule": ["Selformer", "Molformer"],
+    "Drug": ["Selformer", "Molformer"],
+    "Compound": ["Selformer", "Molformer"],
     "Protein": ["Prott5", "Esm2"],
     "GOTerm": "Anc2vec",
     "CellularComponent": "Anc2vec",

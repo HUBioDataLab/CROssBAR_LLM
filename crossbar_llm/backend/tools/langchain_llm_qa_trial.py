@@ -1658,6 +1658,7 @@ class RunPipeline:
 
             vector_index_to_array_shape = {
                 "SelformerEmbeddings": 768,
+                "MolformerEmbeddings": 768,
                 "Prott5Embeddings": 1024,
                 "Esm2Embeddings": 1280,
                 "Anc2vecEmbeddings": 200,

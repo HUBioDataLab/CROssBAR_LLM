@@ -615,7 +615,7 @@ class Neo4jGraphHelper:
         )
 
         node_label_to_vector_index_names = {
-            "SmallMolecule": "SelformerEmbeddings",
+            "SmallMolecule": ["SelformerEmbeddings", "MolformerEmbeddings"],
             "Protein": ["Prott5Embeddings", "Esm2Embeddings"],
             "GOTerm": "Anc2vecEmbeddings",
             "Phenotype": "CadaEmbeddings",
@@ -641,6 +641,8 @@ class Neo4jGraphHelper:
         vector_index_name_to_property = {
             "Prott5Embeddings": "prott5_embedding",
             "Esm2Embeddings": "esm2_embedding",
+            "SelformerEmbeddings": "selformer_embedding",
+            "MolformerEmbeddings": "molformer_embedding",
         }
 
         property_to_vector_size = {
@@ -649,6 +651,7 @@ class Neo4jGraphHelper:
             "dom2vec_embedding": 50,
             "anc2vec_embedding": 200,
             "selformer_embedding": 768,
+            "molformer_embedding": 768,
             "doc2vec_embedding": 100,
             "cada_embedding": 160,
             "biokeen_embedding": 200,
