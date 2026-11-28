@@ -151,40 +151,57 @@ class Neo4jGraphHelper:
             )
             raise
 
+    def _current_db_id(self) -> str:
+        """Store id of the database. A reimport creates a new store, so the id changes."""
+        with neo4j.GraphDatabase.driver(self.URI, auth=self.AUTH) as driver:
+            records, _, _ = driver.execute_query(
+                "CALL db.info() YIELD id RETURN id", database_=self.db_name
+            )
+        return records[0]["id"]
+
     @timer_func
     def create_graph_schema_variables(self) -> Dict[str, Any]:
         """
         Create or load graph schema variables.
-        
-        Loads from cache if available, otherwise extracts from database.
-        
+
+        Loads from cache if it was built from the current database store,
+        otherwise extracts from database and rewrites the cache.
+
         Returns:
             Dictionary containing nodes, node_properties, edges, edge_properties
         """
         schema_start_time = time()
         file_path = os.path.join(os.getcwd(), "graph_schema.json")
-        
+
         Logger.info(
             "[SCHEMA_EXTRACTION] Starting schema extraction",
             extra={"cache_path": file_path}
         )
-        
+
+        db_id = self._current_db_id()
+
         if os.path.isfile(file_path):
             Logger.info("[SCHEMA_EXTRACTION] Loading schema from cache")
             try:
                 with open(file_path) as fp:
-                    schema = json.load(fp)
-                
-                schema_time_ms = (time() - schema_start_time) * 1000
+                    cached = json.load(fp)
+
+                if cached.get("db_id") == db_id:
+                    schema = cached["schema"]
+                    schema_time_ms = (time() - schema_start_time) * 1000
+                    Logger.info(
+                        "[SCHEMA_EXTRACTION] Schema loaded from cache",
+                        extra={
+                            "node_types": len(schema.get("nodes", [])),
+                            "edge_types": len(schema.get("edges", [])),
+                            "load_time_ms": schema_time_ms
+                        }
+                    )
+                    return schema
                 Logger.info(
-                    "[SCHEMA_EXTRACTION] Schema loaded from cache",
-                    extra={
-                        "node_types": len(schema.get("nodes", [])),
-                        "edge_types": len(schema.get("edges", [])),
-                        "load_time_ms": schema_time_ms
-                    }
+                    "[SCHEMA_EXTRACTION] Cached schema is from another database store, rebuilding",
+                    extra={"cached_db_id": cached.get("db_id"), "db_id": db_id}
                 )
-                return schema
             except Exception as e:
                 Logger.warning(
                     "[SCHEMA_EXTRACTION] Failed to load cached schema, extracting from database",
@@ -271,17 +288,16 @@ class Neo4jGraphHelper:
                 "edge_properties": edge_properties_results_filtered,
             }
 
-            # Cache the schema
-            if not os.path.isfile(file_path):
-                try:
-                    with open(file_path, "w") as fp:
-                        json.dump(schema, fp)
-                    Logger.info("[SCHEMA_EXTRACTION] Schema cached to file")
-                except Exception as e:
-                    Logger.warning(
-                        "[SCHEMA_EXTRACTION] Failed to cache schema",
-                        extra={"error": str(e)}
-                    )
+            # Cache the schema together with the store id it was built from
+            try:
+                with open(file_path, "w") as fp:
+                    json.dump({"db_id": db_id, "schema": schema}, fp)
+                Logger.info("[SCHEMA_EXTRACTION] Schema cached to file")
+            except Exception as e:
+                Logger.warning(
+                    "[SCHEMA_EXTRACTION] Failed to cache schema",
+                    extra={"error": str(e)}
+                )
 
             schema_time_ms = (time() - schema_start_time) * 1000
             Logger.info(
