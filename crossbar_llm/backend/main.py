@@ -2263,7 +2263,7 @@ async def upload_vector(
             vector_data = df.to_numpy().flatten()
         elif file_extension == "npy":
             Logger.debug("Processing NPY file")
-            arr = np.load(BytesIO(contents), allow_pickle=True)
+            arr = np.load(BytesIO(contents), allow_pickle=False)
             if arr.ndim > 1:
                 Logger.warning("NPY file contains multi-dimensional array")
                 raise ValueError(
