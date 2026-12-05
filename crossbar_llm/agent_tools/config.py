@@ -4,7 +4,7 @@ from pydantic_settings import (
     SettingsConfigDict,
     YamlConfigSettingsSource
 )
-from typing import Optional, Literal, Union, Any
+from typing import Optional, Literal, Union, Any, ClassVar
 from typing_extensions import Self
 from langchain_core.callbacks import BaseCallbackHandler
 
@@ -12,16 +12,20 @@ from pathlib import Path
 from httpx import Timeout
 from .logging_config import get_logger
 
+import re
+
 logger = get_logger(__name__)
 
 class ConfigPaths:
-    BASE_DIR = Path(__file__).resolve().parent
-    METADATA_DIR = BASE_DIR / "metadata"
+    """Filesystem locations used by application configuration loaders."""
 
-    ENV_FILE = BASE_DIR / ".env"
-    MODELS_CONFIG_FILE = METADATA_DIR / "models_config.yaml"
-    VECTOR_MAPPINGS_FILE = METADATA_DIR / "vector_mappings.yaml"
-    FULLTEXT_INDEX_MAPPINGS_FILE = METADATA_DIR / "fulltext_index_mappings.yaml"
+    BASE_DIR: ClassVar[Path] = Path(__file__).resolve().parent
+    METADATA_DIR: ClassVar[Path] = BASE_DIR / "metadata"
+
+    ENV_FILE: ClassVar[Path] = BASE_DIR / ".env"
+    MODELS_CONFIG_FILE: ClassVar[Path] = METADATA_DIR / "models_config.yaml"
+    VECTOR_MAPPINGS_FILE: ClassVar[Path] = METADATA_DIR / "vector_mappings.yaml"
+    FULLTEXT_INDEX_MAPPINGS_FILE: ClassVar[Path] = METADATA_DIR / "fulltext_index_mappings.yaml"
 
 
 class APIKeyConfig(BaseSettings):
@@ -81,7 +85,6 @@ class APIKeyConfig(BaseSettings):
         )
 
         return api_key
-  
 
 class Neo4jConfig(BaseSettings):
     """
@@ -109,6 +112,59 @@ class Neo4jConfig(BaseSettings):
         gt=0,
         alias="NEO4J_QUERY_TIMEOUT",
         description="Timeout for Neo4j queries in seconds"
+    )
+
+class Neo4jResultFormattingConfig:
+    """
+    Hardcoded rules for identifying special fields in Neo4j query results.
+
+    These values are application constants rather than environment settings,
+    so this class intentionally does not inherit from BaseSettings.
+    """
+
+    PMID_KEYS: ClassVar[frozenset[str]] = frozenset({
+        "pmid",
+        "pmids",
+        "pubmed_id",
+        "pubmed_ids",
+    })
+
+    PMID_ALIAS_PATTERN: ClassVar[re.Pattern[str]] = re.compile(
+        r"""
+        (?<![A-Za-z0-9_])
+        (?:
+            (?:`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)
+            \s*\.\s*
+        )?
+        (?P<property>
+            `?(?:pmid|pmids|pubmed_id|pubmed_ids)`?
+        )
+        \s+AS\s+
+        (?P<alias>
+            `[^`]+`|[A-Za-z_][A-Za-z0-9_]*
+        )
+        (?![A-Za-z0-9_])
+        """,
+        flags=re.IGNORECASE | re.VERBOSE,
+    )
+
+    EMBEDDING_ALIAS_PATTERN: ClassVar[re.Pattern[str]] = re.compile(
+        r"""
+        (?<![A-Za-z0-9_])
+        (?:
+            (?:`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)
+            \s*\.\s*
+        )?
+        (?P<property>
+            `?[A-Za-z_][A-Za-z0-9_]*`?
+        )
+        \s+AS\s+
+        (?P<alias>
+            `[^`]+`|[A-Za-z_][A-Za-z0-9_]*
+        )
+        (?![A-Za-z0-9_])
+        """,
+        flags=re.IGNORECASE | re.VERBOSE,
     )
 
 class ReasoningConfig(BaseModel):
