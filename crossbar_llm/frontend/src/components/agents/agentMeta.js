@@ -59,7 +59,7 @@ export const AGENT_ORDER = ['knowledge_graph', 'paperclip', 'pubtator3'];
 
 export const FALLBACK_CATALOG = AGENT_ORDER.map((id) => AGENT_META[id].fallback);
 
-export const DEFAULT_ENABLED_AGENTS = { knowledge_graph: true, paperclip: true, pubtator3: true };
+export const DEFAULT_ENABLED_AGENTS = { knowledge_graph: true, paperclip: false, pubtator3: true };
 
 const UNKNOWN_META = { tag: 'Agent', color: '#64748b', Icon: HubIcon, working: 'Working…' };
 

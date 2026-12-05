@@ -250,8 +250,8 @@ class Settings(BaseModel):
         default=3,
         ge=0,
         description=(
-            "Previous question/answer turns the router sees, so it can rewrite "
-            "a follow-up into a standalone question for the literature agents."
+            "Previous question/answer turns the question adapter sees when it "
+            "prepares standalone and literature-specific questions."
         ),
     )
     orchestrator_history_answer_chars: int = Field(

@@ -20,7 +20,7 @@ const ID_URLS = {
   doi: (id) => `https://doi.org/${encodeURI(id)}`,
 };
 
-const CITATION_GROUP = /\[((?:PMID|PMCID|DOI)\s*:[^\]\n]+)\]/gi;
+const CITATION_GROUP = /\[((?:PMID|PMCID|DOI)\s*:[^\]\n]+)\]|((?:PMID\s*:\s*\d{1,9}|PMCID\s*:\s*PMC\d+|DOI\s*:\s*10\.\d{4,9}\/[^\s,;\]]+))/gi;
 const PREFIXED = /^(PMID|PMCID|DOI)\s*:\s*(.+)$/i;
 // Fenced blocks and inline code spans are never rewritten.
 const CODE = /(```[\s\S]*?```|`[^`\n]*`)/;
@@ -53,7 +53,10 @@ const linkGroup = (inner) => {
 };
 
 const linkSegment = (text) =>
-  text.replace(CITATION_GROUP, (whole, inner) => linkGroup(inner) ?? whole);
+  text.replace(
+    CITATION_GROUP,
+    (whole, bracketed, bare) => linkGroup(bracketed || bare) ?? whole,
+  );
 
 export const linkifyCitations = (markdown) => {
   if (typeof markdown !== 'string' || !markdown) return markdown;

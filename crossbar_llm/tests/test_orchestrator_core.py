@@ -1,4 +1,4 @@
-"""The orchestrator package on its own: rewriting, synthesis, and helpers
+"""The orchestrator package on its own: question adaptation, synthesis, and helpers
 the service builds on. LLMs are LangChain fake chat models, so the real prompt
 templates are formatted (a stray brace fails here) and the JSON fallback path
 runs for real."""
@@ -20,9 +20,13 @@ from crossbar_llm.orchestrator.llm import extract_json_object
 from crossbar_llm.orchestrator.registry import AgentId, resolve_agent
 from crossbar_llm.orchestrator import router as router_module
 from crossbar_llm.orchestrator import synthesizer as synthesizer_module
-from crossbar_llm.orchestrator.router import ConversationTurn, _prompt, rewrite_question
+from crossbar_llm.orchestrator.router import (
+    ConversationTurn,
+    _adapter_prompt,
+    adapt_questions,
+)
 from crossbar_llm.orchestrator.schemas import (
-    QuestionRewriteOutput,
+    QuestionAdaptationOutput,
     SynthesisOutput,
 )
 from crossbar_llm.orchestrator.synthesizer import (
@@ -40,7 +44,7 @@ class _NeverCalled(FakeListChatModel):
     responses: list[str] = []
 
     def with_structured_output(self, schema, **kwargs):
-        raise AssertionError("the rewriter called the LLM without conversation history")
+        raise AssertionError("ainvoke_structured should be monkeypatched in this test")
 
 
 # ----------------------------------------------------------------- registry
@@ -55,40 +59,69 @@ def test_resolve_agent_accepts_ids_tags_and_names(reference, expected):
     assert resolve_agent(reference) is expected
 
 
-# ----------------------------------------------------------------- rewriter
+# --------------------------------------------------------- question adapter
 
 
 @pytest.mark.asyncio
-async def test_question_without_history_needs_no_rewrite_call():
-    question, warnings = await rewrite_question(
-        chat_model=_NeverCalled(), question="What is EGFR?", history=[]
-    )
-
-    assert question == "What is EGFR?"
-    assert warnings == ()
-
-
-@pytest.mark.asyncio
-async def test_follow_up_gets_a_standalone_question(monkeypatch):
+async def test_adapter_cleans_a_mixed_question_for_literature(monkeypatch):
     async def invoke(**kwargs):
-        return QuestionRewriteOutput(
-            standalone_question="What are the side effects of gefitinib?"
+        return QuestionAdaptationOutput(
+            standalone_question=(
+                "Which drugs target EGFR? Return confidence_score and pubmed_ids."
+            ),
+            literature_question=(
+                "Which drugs have been reported to target EGFR, and what "
+                "published evidence supports these interactions?"
+            ),
+            literature_applicable=True,
+            graph_specific_requests=["confidence_score", "pubmed_ids"],
+            removed_from_literature_question=[
+                "Return confidence_score and pubmed_ids."
+            ],
+            adaptation_reason="Stored graph fields were removed.",
+            confidence="high",
         )
 
     monkeypatch.setattr(router_module, "ainvoke_structured", invoke)
 
-    question, warnings = await rewrite_question(
+    output, warnings = await adapt_questions(
+        chat_model=_NeverCalled(),
+        question="Which drugs target EGFR? Return confidence_score and pubmed_ids.",
+        history=[],
+    )
+
+    assert output.standalone_question.endswith("confidence_score and pubmed_ids.")
+    assert "reported to target EGFR" in output.literature_question
+    assert output.graph_specific_requests == ["confidence_score", "pubmed_ids"]
+    assert warnings == ()
+
+
+@pytest.mark.asyncio
+async def test_follow_up_gets_standalone_and_literature_questions(monkeypatch):
+    async def invoke(**kwargs):
+        return QuestionAdaptationOutput(
+            standalone_question="What are the side effects of gefitinib?",
+            literature_question="What are the side effects of gefitinib?",
+            literature_applicable=True,
+            adaptation_reason="Resolved a conversational reference.",
+            confidence="high",
+        )
+
+    monkeypatch.setattr(router_module, "ainvoke_structured", invoke)
+
+    output, warnings = await adapt_questions(
         chat_model=_NeverCalled(),
         question="And its side effects?",
         history=[ConversationTurn("What targets EGFR?", "Gefitinib.")],
     )
 
-    assert question == "What are the side effects of gefitinib?"
+    assert output.standalone_question == "What are the side effects of gefitinib?"
+    assert output.literature_question == "What are the side effects of gefitinib?"
     assert warnings == ()
 
 
-def test_rewriter_includes_history_in_the_prompt():
-    prompt = _prompt().format_prompt(
+def test_adapter_prompt_includes_history():
+    prompt = _adapter_prompt().format_prompt(
         history="User: What targets EGFR?\nAssistant: Gefitinib.",
         question="And its side effects?",
     )
@@ -97,18 +130,70 @@ def test_rewriter_includes_history_in_the_prompt():
 
 
 @pytest.mark.asyncio
-async def test_rewrite_failure_uses_original_question_with_warning(monkeypatch):
+async def test_graph_only_question_is_not_literature_applicable(monkeypatch):
+    async def invoke(**kwargs):
+        return QuestionAdaptationOutput(
+            standalone_question=(
+                "Return confidence_score from the relationship between X and Y."
+            ),
+            literature_question=None,
+            literature_applicable=False,
+            graph_specific_requests=["Return confidence_score"],
+            adaptation_reason="The request asks only for a stored graph property.",
+            confidence="high",
+        )
+
+    monkeypatch.setattr(router_module, "ainvoke_structured", invoke)
+    output, warnings = await adapt_questions(
+        chat_model=_NeverCalled(),
+        question="Return confidence_score from the relationship between X and Y.",
+        history=[],
+    )
+
+    assert output.literature_applicable is False
+    assert output.literature_question is None
+    assert warnings == ()
+
+
+@pytest.mark.asyncio
+async def test_low_confidence_keeps_literature_enabled(monkeypatch):
+    async def invoke(**kwargs):
+        return QuestionAdaptationOutput(
+            standalone_question="Show the evidence score for EGFR and cancer.",
+            literature_question=None,
+            literature_applicable=False,
+            graph_specific_requests=["evidence score"],
+            adaptation_reason="The intended meaning is ambiguous.",
+            confidence="low",
+        )
+
+    monkeypatch.setattr(router_module, "ainvoke_structured", invoke)
+    output, warnings = await adapt_questions(
+        chat_model=_NeverCalled(),
+        question="Show the evidence score for EGFR and cancer.",
+        history=[],
+    )
+
+    assert output.literature_applicable is True
+    assert output.literature_question == output.standalone_question
+    assert warnings
+
+
+@pytest.mark.asyncio
+async def test_adaptation_failure_uses_original_question_with_warning(monkeypatch):
     async def invoke(**kwargs):
         raise ValueError("not JSON")
 
     monkeypatch.setattr(router_module, "ainvoke_structured", invoke)
-    question, warnings = await rewrite_question(
+    output, warnings = await adapt_questions(
         chat_model=_NeverCalled(),
         question="And its side effects?",
         history=[ConversationTurn("What targets EGFR?", "Gefitinib.")],
     )
 
-    assert question == "And its side effects?"
+    assert output.standalone_question == "And its side effects?"
+    assert output.literature_question == "And its side effects?"
+    assert output.literature_applicable is True
     assert warnings
 
 

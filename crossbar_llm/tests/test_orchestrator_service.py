@@ -2,7 +2,7 @@
 
 The knowledge-graph agent is a fake LangGraph that streams the same
 (mode, payload) chunks the real one does; the literature agents, relevance
-gate, question rewriter and synthesizer are fakes recording what they were asked. What
+gate, question adapter and synthesizer are fakes recording what they were asked. What
 runs for real is the orchestration itself: selection, concurrency, isolation,
 review deferral, resume and the response it builds.
 """
@@ -28,6 +28,7 @@ from crossbar_llm.api.services import orchestration_results as results
 from crossbar_llm.api.services.agent_service import AgentService
 from crossbar_llm.api.services.session_store import SessionStore
 from crossbar_llm.orchestrator.registry import AgentId
+from crossbar_llm.orchestrator.schemas import QuestionAdaptationOutput
 from crossbar_llm.orchestrator.synthesizer import Contradiction, Synthesis
 
 BROWSER = "browser"
@@ -103,12 +104,12 @@ class _Harness:
     """An AgentService with fake agents, plus a record of what each was asked."""
 
     def __init__(self, monkeypatch, *, graph=None, literature=None,
-                 relevant=True, synthesis=None, unavailable=None, rewrite=None):
+                 relevant=True, synthesis=None, unavailable=None, adaptation=None):
         self.store = SessionStore(ttl_minutes=45, max_sessions_per_user=5)
         self.session_id = self.store.create_session(browser_id=BROWSER).session_id
         self.graph = graph or _FakeGraph()
         self.literature = literature or _Literature()
-        self.rewrite_calls = []
+        self.adaptation_calls = []
         self.synthesis_calls = []
         self.kg_builds = 0
         self.events = []
@@ -138,11 +139,27 @@ class _Harness:
                 return {"biological_relevance": True, "final_answer": None}
             return {"biological_relevance": False, "final_answer": "outside the domain"}
 
-        async def rewrite_question(*, chat_model, question, history):
-            self.rewrite_calls.append({"question": question, "history": list(history)})
-            if isinstance(rewrite, Exception):
-                return question, ("rewrite failed",)
-            return rewrite or f"standalone: {question}", ()
+        async def adapt_questions(*, chat_model, question, history):
+            self.adaptation_calls.append(
+                {"question": question, "history": list(history)}
+            )
+            if isinstance(adaptation, Exception):
+                return QuestionAdaptationOutput(
+                    standalone_question=question,
+                    literature_question=question,
+                    literature_applicable=True,
+                    adaptation_reason="Adaptation failed.",
+                    confidence="low",
+                ), ("adaptation failed",)
+            if adaptation is not None:
+                return adaptation, ()
+            return QuestionAdaptationOutput(
+                standalone_question=question,
+                literature_question=question,
+                literature_applicable=True,
+                adaptation_reason="No adaptation was needed.",
+                confidence="high",
+            ), ()
 
         async def synthesize(*, chat_model, question, reports):
             self.synthesis_calls.append((question, [report.agent for report in reports]))
@@ -160,7 +177,7 @@ class _Harness:
             )
 
         monkeypatch.setattr(agent_service_module, "avalidate_biological_relevance", relevance)
-        monkeypatch.setattr(agent_service_module, "rewrite_question", rewrite_question)
+        monkeypatch.setattr(agent_service_module, "adapt_questions", adapt_questions)
         monkeypatch.setattr(agent_service_module, "synthesize_reports", synthesize)
         monkeypatch.setattr(agent_service_module, "build_chat_model", lambda **kwargs: object())
         monkeypatch.setattr(
@@ -317,7 +334,10 @@ async def test_user_selection_is_deterministic(monkeypatch, agents, expected):
     assert response.orchestration.routing.selected == expected
     assert response.orchestration.routing.strategy == "user_selected"
     assert set(response.orchestration.agents) == set(expected)
-    assert harness.rewrite_calls == []
+    expected_adapter_calls = 1 if any(
+        agent in (PAPERCLIP, PUBTATOR3) for agent in expected
+    ) else 0
+    assert len(harness.adaptation_calls) == expected_adapter_calls
 
 
 @pytest.mark.asyncio
@@ -336,7 +356,7 @@ async def test_out_of_domain_question_runs_no_agent(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_out_of_domain_follow_up_is_rejected_before_rewriting(monkeypatch):
+async def test_out_of_domain_follow_up_is_rejected_before_adaptation(monkeypatch):
     harness = _Harness(monkeypatch, relevant=False)
     harness.store.record_turn(
         harness.session_id,
@@ -350,7 +370,7 @@ async def test_out_of_domain_follow_up_is_rejected_before_rewriting(monkeypatch)
         agents=AgentsConfig(knowledge_graph=False, paperclip=True, pubtator3=False),
     )
 
-    assert harness.rewrite_calls == []
+    assert harness.adaptation_calls == []
 
 
 @pytest.mark.asyncio
@@ -474,23 +494,35 @@ async def test_routed_agents_run_concurrently(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_literature_agents_get_the_standalone_question(monkeypatch):
-    harness = _Harness(monkeypatch)
+async def test_agents_receive_their_adapted_questions(monkeypatch):
+    adaptation = QuestionAdaptationOutput(
+        standalone_question="Which drugs target EGFR? Return confidence_score.",
+        literature_question="Which drugs have been reported to target EGFR?",
+        literature_applicable=True,
+        graph_specific_requests=["Return confidence_score"],
+        removed_from_literature_question=["Return confidence_score."],
+        adaptation_reason="Removed a stored graph property request.",
+        confidence="high",
+    )
+    harness = _Harness(monkeypatch, adaptation=adaptation)
 
-    await harness.ask(question="What targets EGFR?")
-    harness.literature.calls.clear()
-    await harness.ask(question="And what about its side effects?")
+    response = await harness.ask(
+        question="Which drugs target EGFR? Return confidence_score."
+    )
 
     assert {question for _, question in harness.literature.calls} == {
-        "standalone: And what about its side effects?"
+        "Which drugs have been reported to target EGFR?"
     }
-    # The graph keeps its own conversation history, so it gets the original.
-    assert harness.graph.inputs[-1]["question"] == "And what about its side effects?"
+    assert harness.graph.inputs[-1]["question"] == adaptation.standalone_question
     assert harness.graph.inputs[-1]["biological_relevance"] is True
+    routing = response.orchestration.routing
+    assert routing.literature_question == adaptation.literature_question
+    assert routing.graph_specific_requests == ["Return confidence_score"]
+    assert routing.removed_from_literature_question == ["Return confidence_score."]
 
 
 @pytest.mark.asyncio
-async def test_kg_only_follow_up_does_not_call_the_rewriter(monkeypatch):
+async def test_kg_only_follow_up_does_not_call_the_adapter(monkeypatch):
     harness = _Harness(monkeypatch)
     kg_only = AgentsConfig(
         knowledge_graph=True, paperclip=False, pubtator3=False
@@ -499,12 +531,12 @@ async def test_kg_only_follow_up_does_not_call_the_rewriter(monkeypatch):
     await harness.ask(question="What targets EGFR?", agents=kg_only)
     await harness.ask(question="And its side effects?", agents=kg_only)
 
-    assert harness.rewrite_calls == []
+    assert harness.adaptation_calls == []
 
 
 @pytest.mark.asyncio
-async def test_rewrite_failure_keeps_selection_and_adds_warning(monkeypatch):
-    harness = _Harness(monkeypatch, rewrite=RuntimeError("model down"))
+async def test_adaptation_failure_keeps_selection_and_adds_warning(monkeypatch):
+    harness = _Harness(monkeypatch, adaptation=RuntimeError("model down"))
     literature_only = AgentsConfig(
         knowledge_graph=False, paperclip=True, pubtator3=False
     )
@@ -516,7 +548,61 @@ async def test_rewrite_failure_keeps_selection_and_adds_warning(monkeypatch):
 
     assert response.orchestration.routing.selected == [PAPERCLIP]
     assert harness.literature.calls[-1] == ("paperclip", "And its side effects?")
-    assert response.orchestration.warnings == ["rewrite failed"]
+    assert response.orchestration.warnings == ["adaptation failed"]
+
+
+@pytest.mark.asyncio
+async def test_graph_only_question_skips_literature_agents(monkeypatch):
+    adaptation = QuestionAdaptationOutput(
+        standalone_question="Return the stored confidence_score for EGFR.",
+        literature_question=None,
+        literature_applicable=False,
+        graph_specific_requests=["Return the stored confidence_score"],
+        adaptation_reason="The request only asks for a stored graph property.",
+        confidence="high",
+    )
+    harness = _Harness(monkeypatch, adaptation=adaptation)
+
+    response = await harness.ask(
+        question="Return the stored confidence_score for EGFR."
+    )
+
+    assert response.orchestration.routing.selected == [KG]
+    assert response.orchestration.routing.skipped[PAPERCLIP] == adaptation.adaptation_reason
+    assert response.orchestration.routing.skipped[PUBTATOR3] == adaptation.adaptation_reason
+    assert harness.literature.calls == []
+    assert harness.graph.inputs[-1]["question"] == adaptation.standalone_question
+
+
+@pytest.mark.asyncio
+async def test_graph_only_question_with_only_literature_selected_fails_cleanly(
+    monkeypatch,
+):
+    adaptation = QuestionAdaptationOutput(
+        standalone_question="Return the stored confidence_score for EGFR.",
+        literature_question=None,
+        literature_applicable=False,
+        graph_specific_requests=["Return the stored confidence_score"],
+        adaptation_reason="The request only asks for a stored graph property.",
+        confidence="high",
+    )
+    harness = _Harness(monkeypatch, adaptation=adaptation)
+    literature_only = AgentsConfig(
+        knowledge_graph=False,
+        paperclip=True,
+        pubtator3=False,
+    )
+
+    response = await harness.ask(
+        question="Return the stored confidence_score for EGFR.",
+        agents=literature_only,
+    )
+
+    assert response.status == "failed"
+    assert response.orchestration.routing.selected == []
+    assert response.orchestration.routing.skipped[PAPERCLIP] == adaptation.adaptation_reason
+    assert response.final_answer == results.NO_ANSWER
+    assert harness.literature.calls == []
 
 
 @pytest.mark.asyncio
@@ -668,13 +754,13 @@ async def test_progress_events_tell_the_story_in_order(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_answered_turns_become_rewriter_history(monkeypatch):
+async def test_answered_turns_become_adapter_history(monkeypatch):
     harness = _Harness(monkeypatch)
 
     await harness.ask(question="What is the role of EGFR in cancer?")
     await harness.ask(question="And its side effects?")
 
-    history = harness.rewrite_calls[0]["history"]
+    history = harness.adaptation_calls[-1]["history"]
     assert [turn.question for turn in history] == ["What is the role of EGFR in cancer?"]
     assert history[0].answer == "merged answer"
 
@@ -755,6 +841,33 @@ async def test_resume_drops_agents_switched_off_since_the_plan(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_resume_uses_the_stored_literature_question(monkeypatch):
+    review = {"question": "Q", "current_cypher": "MATCH (g:Gene) RETURN g"}
+    adaptation = QuestionAdaptationOutput(
+        standalone_question="Which drugs target EGFR? Return confidence_score.",
+        literature_question="Which drugs have been reported to target EGFR?",
+        literature_applicable=True,
+        graph_specific_requests=["Return confidence_score"],
+        removed_from_literature_question=["Return confidence_score."],
+        adaptation_reason="Removed a stored graph property request.",
+        confidence="high",
+    )
+    harness = _Harness(
+        monkeypatch,
+        graph=_FakeGraph(interrupt=review),
+        adaptation=adaptation,
+    )
+    await harness.ask(execution_mode="generate")
+
+    harness.graph.interrupt = None
+    await harness.resume()
+
+    assert {question for _, question in harness.literature.calls} == {
+        adaptation.literature_question
+    }
+
+
+@pytest.mark.asyncio
 async def test_resume_that_pauses_again_keeps_the_plan_and_waits(monkeypatch):
     """A failed approved query retries and pauses at review again. That response
     carries no answer, so the other agents must keep waiting — and the session
@@ -805,7 +918,9 @@ def _callback(strict, records):
 def test_usage_is_broken_down_by_agent_and_orchestrator():
     run = SimpleNamespace(
         core_callback=_callback(True, {"biological_relevance_validation": 5, "generate_cypher": 100}),
-        aux_callback=_callback(False, {"orchestrator.rewriter": 7, "paperclip.router": 11}),
+        aux_callback=_callback(
+            False, {"orchestrator.question_adapter": 7, "paperclip.router": 11}
+        ),
     )
 
     total = results.total_usage(run)["aggregated_usage"]["totals"]["total_tokens"]
@@ -817,7 +932,7 @@ def test_usage_is_broken_down_by_agent_and_orchestrator():
     assert set(kg["per_node_usage"]) == {"generate_cypher"}
     assert set(orchestrator["per_node_usage"]) == {
         "biological_relevance_validation",
-        "orchestrator.rewriter",
+        "orchestrator.question_adapter",
     }
     assert orchestrator["aggregated_usage"]["totals"]["total_tokens"] == 12
 

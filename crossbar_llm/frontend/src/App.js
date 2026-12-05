@@ -560,9 +560,10 @@ function App() {
             fontSize: '0.65rem',
             fontFamily: "'Poppins', 'Roboto', sans-serif"
           }}>
-            We save user queries and outputs, but remove all identifiable data once the session is finished.
-            Data is never used for model training. Data is stored on the CROssBAR v2 server.
-            We may analyze data globally to improve the user experience.
+            CROssBAR-LLM stores user queries and responses for service improvement and removes identifiable information 
+            after the session ends. Data collected by CROssBAR-LLM is not used for model training. When external 
+            services are enabled, relevant queries may be transmitted to these providers and processed in accordance 
+            with their respective terms of service and privacy policies.
           </Typography>
         </Box>
 
@@ -776,9 +777,10 @@ function App() {
                   fontFamily: "'Poppins', 'Roboto', sans-serif"
                 }}
               >
-                We save user queries and outputs, but remove all identifiable data once the session is finished.
-                Data is never used for model training. Data is stored on the CROssBAR v2 server.
-                We may analyze data globally to improve the user experience.
+                CROssBAR-LLM stores user queries and responses for service improvement and removes identifiable 
+                information after the session ends. Data collected by CROssBAR-LLM is not used for model training. 
+                When external services are enabled, relevant queries may be transmitted to these providers and 
+                processed in accordance with their respective terms of service and privacy policies.
               </Typography>
             </Paper>
 

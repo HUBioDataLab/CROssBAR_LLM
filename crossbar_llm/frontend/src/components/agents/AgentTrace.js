@@ -91,7 +91,7 @@ function Contradictions({ contradictions, catalog }) {
     >
       <Typography variant="caption" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, fontWeight: 700, mb: 1 }}>
         <CompareArrowsIcon sx={{ fontSize: 16, color: theme.palette.warning.main }} />
-        {contradictions.length === 1 ? '1 conflict between agents, resolved' : `${contradictions.length} conflicts between agents, resolved`}
+        {contradictions.length === 1 ? '1 warning' : `${contradictions.length} warnings`}
       </Typography>
       {contradictions.map((item, index) => (
         <Box key={index} sx={{ mt: index ? 1.25 : 0 }}>
@@ -124,8 +124,12 @@ function AgentTrace({ orchestration, catalog, question }) {
   const { routing, agents = {}, contradictions = [], warnings = [], synthesized } = orchestration;
   const asked = AGENT_ORDER.filter((id) => routing.selected?.includes(id));
   const reported = asked.filter((id) => agents[id]);
-  const standalone = routing.standalone_question?.trim();
-  const rewrite = standalone && standalone !== question?.trim() ? standalone : null;
+  const literatureQuestion = routing.literature_question?.trim();
+  const adaptedLiteratureQuestion = (
+    literatureQuestion && literatureQuestion !== question?.trim()
+      ? literatureQuestion
+      : null
+  );
 
   const openReport = (id) => {
     setExpanded(true);
@@ -187,16 +191,16 @@ function AgentTrace({ orchestration, catalog, question }) {
 
       <Collapse in={expanded} unmountOnExit>
         <Paper elevation={0} sx={{ mt: 1.5, display: 'flex', flexDirection: 'column', gap: 1.25, backgroundColor: 'transparent' }}>
-          {(routing.rationale || rewrite) && (
+          {(routing.rationale || adaptedLiteratureQuestion) && (
             <Box sx={{ px: 0.5 }}>
               {routing.rationale && (
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                   <strong>Selection:</strong> {routing.rationale}
                 </Typography>
               )}
-              {rewrite && (
+              {adaptedLiteratureQuestion && (
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                  <strong>Question sent to literature agents:</strong> {rewrite}
+                  <strong>Question sent to literature agents:</strong> {adaptedLiteratureQuestion}
                 </Typography>
               )}
             </Box>

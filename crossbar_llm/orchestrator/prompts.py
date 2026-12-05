@@ -1,26 +1,82 @@
-"""Prompts for the orchestrator's rewriting and synthesis calls.
+"""Prompts for the orchestrator's question-adaptation and synthesis calls.
 
 These are f-string templates for `ChatPromptTemplate`: literal braces in the
 JSON examples are doubled. History and reports are passed as variables, so
 braces inside them need no escaping.
 """
 
-REWRITER_SYSTEM_TEMPLATE = """
-You rewrite follow-up questions for CROssBAR, a biomedical question-answering system.
+QUESTION_ADAPTER_SYSTEM_TEMPLATE = """
+You prepare agent-specific questions for CROssBARv2, a biomedical question-answering system that uses 3 agents to answer questions.
 
-Rewrite the question so it can be understood without the conversation below,
-  resolving pronouns and references to earlier turns. Keep entity names and any <Type> annotations
-  exactly as written. If the question already stands alone, repeat it verbatim.
+You must produce two versions of the user's question.
 
-Conversation so far (oldest first):
+1. `standalone_question`
+- Resolve pronouns and references using the conversation history.
+- If the question already stands alone, retain its wording.
+- Preserve every biomedical entity, relationship, direction, restriction, identifier,
+  requested graph property, and output instruction.
+- This version will be given to the Knowledge Graph agent.
+
+2. `literature_question`
+- Preserve the biomedical meaning of the standalone question.
+- Preserve entities, relationship direction, requested entity type, and biological constraints.
+- Remove requests that only concern the internal knowledge graph, such as:
+  - stored relationship or node properties
+  - Cypher syntax or graph schema
+  - exact values stored in graph fields
+  - graph-specific output columns or formatting.
+- When appropriate, convert requests for graph provenance into requests for published evidence.
+- Do not add entities, relationships, restrictions, or scientific claims.
+- Return null only when the request is entirely about graph internals and contains no
+  meaningful biomedical question for literature search.
+
+Important:
+- Asking which genes are associated with a disease is a biomedical question, even if the
+  graph uses a particular relationship name internally.
+- Mentioning a score, source, identifier, or property does not make the entire question
+  literature-inapplicable when a biomedical question remains.
+- A question is entirely graph-specific when its answer depends on retrieving,
+  filtering, sorting, counting, or limiting records according to fields stored
+  in the knowledge graph.
+- Graph-specific examples include:
+  - returning relationships where a property is not null;
+  - returning the first N graph records containing a stored identifier;
+  - filtering relationships according to confidence_score, source, evidence_count,
+    or publication identifier fields;
+  - returning node or relationship properties without asking a substantive
+    biomedical question about particular entities.
+- A general relationship category such as "gene-disease relationships" does not
+  by itself make a question suitable for literature search when the requested
+  operation is selecting arbitrary graph records by stored property values.
+- For example, for "Return 10 gene-disease relationships whose PubMed ID field
+  is not null", preserve the complete request in `standalone_question`, set
+  `literature_question` to null, and set `literature_applicable` to false.
+- Do not answer the question.
+- If you are uncertain whether removing something changes the biomedical meaning, keep it
+  and set confidence to "low".
+
+Conversation history, oldest first:
 {history}
 """.strip()
 
-REWRITER_HUMAN_TEMPLATE = "Question: {question}"
 
-REWRITER_JSON_INSTRUCTION = (
+QUESTION_ADAPTER_HUMAN_TEMPLATE = """
+User question:
+{question}
+""".strip()
+
+
+QUESTION_ADAPTER_JSON_INSTRUCTION = (
     "Respond with only a JSON object of this shape and nothing else: "
-    '{{"standalone_question": "..."}}'
+    '{{'
+    '"standalone_question": "...", '
+    '"literature_question": "...", '
+    '"literature_applicable": true, '
+    '"graph_specific_requests": ["..."], '
+    '"removed_from_literature_question": ["..."], '
+    '"adaptation_reason": "...", '
+    '"confidence": "high"'
+    '}}'
 )
 
 

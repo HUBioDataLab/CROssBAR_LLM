@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import AgentToggleList from './AgentToggleList';
+import { DEFAULT_ENABLED_AGENTS } from './agentMeta';
 
 const catalog = [
   { id: 'knowledge_graph', name: 'Knowledge Graph', summary: 'Graph data', available: true },
@@ -13,6 +14,10 @@ const allEnabled = {
   paperclip: true,
   pubtator3: true,
 };
+
+test('Paperclip is disabled by default', () => {
+  expect(DEFAULT_ENABLED_AGENTS.paperclip).toBe(false);
+});
 
 test('explains that every selected agent runs', () => {
   render(

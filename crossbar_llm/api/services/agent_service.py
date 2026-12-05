@@ -4,8 +4,9 @@ One request runs in three stages:
 
 1. Plan. The biological-relevance gate runs first. An out-of-domain question
    stops here; otherwise every user-selected, available agent is scheduled.
-   Conversational questions are rewritten only when a literature agent needs
-   standalone context.
+   When a literature agent is selected, one adapter call prepares a standalone
+   question for the graph and a literature-specific version for literature
+   search.
 2. Run. The selected agents work concurrently, each isolated from the others: a
    failing agent is reported as failed, it does not take the request down. In
    "generate" mode the knowledge-graph agent pauses for the user to review its
@@ -18,10 +19,10 @@ One request runs in three stages:
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Coroutine
 from contextlib import contextmanager
 from time import monotonic
 from typing import Any
-from collections.abc import Coroutine
 
 from fastapi import HTTPException, status, UploadFile
 from langgraph.types import Command
@@ -76,12 +77,13 @@ from crossbar_llm.api.services.session_store import (
     session_store,
 )
 from crossbar_llm.orchestrator.llm import build_chat_model
-from crossbar_llm.orchestrator.registry import AgentId
+from crossbar_llm.orchestrator.registry import AgentId, LITERATURE_AGENTS
 from crossbar_llm.orchestrator.router import (
     AgentPlan,
     ConversationTurn,
-    rewrite_question,
+    adapt_questions,
 )
+from crossbar_llm.orchestrator.schemas import QuestionAdaptationOutput
 from crossbar_llm.orchestrator.synthesizer import (
     AgentReport,
     fallback_answer,
@@ -372,26 +374,63 @@ class AgentService:
             LLMFactory(run.llm_config), question
         )
 
-        standalone_question = question
+        selected = tuple(selection.enabled)
+        skipped: dict[AgentId, str] = {}
         warnings: tuple[str, ...] = ()
-        literature_selected = any(
-            agent_id != AgentId.KNOWLEDGE_GRAPH for agent_id in selection.enabled
+
+        adaptation = QuestionAdaptationOutput(
+            standalone_question=question,
+            literature_question=question,
+            literature_applicable=True,
+            graph_specific_requests=[],
+            removed_from_literature_question=[],
+            adaptation_reason="No literature agent was selected.",
+            confidence="high",
         )
+
+        literature_selected = any(
+            agent_id in LITERATURE_AGENTS for agent_id in selection.enabled
+        )
+
         if (
             verdict.get("biological_relevance") is not False
-            and history
             and literature_selected
         ):
-            standalone_question, warnings = await rewrite_question(
+            adaptation, warnings = await adapt_questions(
                 chat_model=run.orchestrator_model,
                 question=question,
                 history=history,
             )
 
+            if not adaptation.literature_applicable:
+                skip_reason = (
+                    adaptation.adaptation_reason
+                    or "The question only requests Knowledge Graph-specific information."
+                )
+                skipped = {
+                    agent_id: skip_reason
+                    for agent_id in selected
+                    if agent_id in LITERATURE_AGENTS
+                }
+                selected = tuple(
+                    agent_id
+                    for agent_id in selected
+                    if agent_id not in LITERATURE_AGENTS
+                )
+
         plan = AgentPlan(
-            selected=tuple(selection.enabled),
-            rationale="All user-selected and available agents were consulted.",
-            standalone_question=standalone_question,
+            selected=selected,
+            rationale="Prepared user-selected agents for this question.",
+            standalone_question=adaptation.standalone_question,
+            literature_question=adaptation.literature_question,
+            literature_applicable=adaptation.literature_applicable,
+            graph_specific_requests=tuple(adaptation.graph_specific_requests),
+            removed_from_literature_question=tuple(
+                adaptation.removed_from_literature_question
+            ),
+            adaptation_reason=adaptation.adaptation_reason,
+            adaptation_confidence=adaptation.confidence,
+            skipped=skipped,
             warnings=warnings,
         )
         return verdict, plan
@@ -531,6 +570,7 @@ class AgentService:
             selection=selection,
             history=self._history(session),
         )
+        literature_question = plan.literature_question or plan.standalone_question
 
         if verdict.get("biological_relevance") is False:
             self._mark_pending(run, None, plan)
@@ -565,10 +605,15 @@ class AgentService:
             # The relevance verdict is seeded so the graph reuses it instead of
             # paying for the same call twice.
             work[AgentId.KNOWLEDGE_GRAPH] = self._run_kg_agent(
-                run, {**initial_state, **verdict}
+                run,
+                {
+                    **initial_state,
+                    "question": plan.standalone_question,
+                    **verdict,
+                },
             )
         if not defer_literature:
-            work.update(self._literature_work(run, literature, plan.standalone_question))
+            work.update(self._literature_work(run, literature, literature_question))
         outcomes = await self._run_concurrently(work)
 
         kg = outcomes.get(AgentId.KNOWLEDGE_GRAPH)
@@ -582,7 +627,7 @@ class AgentService:
             # be built), so there is nothing left to wait for.
             outcomes.update(
                 await self._run_concurrently(
-                    self._literature_work(run, literature, plan.standalone_question)
+                    self._literature_work(run, literature, literature_question)
                 )
             )
 
@@ -789,11 +834,12 @@ class AgentService:
         literature = [
             agent_id for agent_id in plan.selected if agent_id != AgentId.KNOWLEDGE_GRAPH
         ]
+        literature_question = plan.literature_question or plan.standalone_question
         outcomes = {
             AgentId.KNOWLEDGE_GRAPH: kg,
             **await self._run_concurrently(
                 self._literature_work(
-                    run, literature, plan.standalone_question or question
+                    run, literature, literature_question or question
                 )
             ),
         }

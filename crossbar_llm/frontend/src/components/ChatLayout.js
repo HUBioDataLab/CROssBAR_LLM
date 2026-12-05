@@ -69,6 +69,12 @@ import {
   streamResume,
 } from '../services/api';
 import AgentToggleList from './agents/AgentToggleList';
+import PaperclipConsentDialog from './agents/PaperclipConsentDialog';
+import {
+  enforcePaperclipAcknowledgement,
+  readPaperclipAcknowledgement,
+  rememberPaperclipAcknowledgement,
+} from './agents/paperclipConsent';
 import AgentTrace from './agents/AgentTrace';
 import AgentUsageBreakdown from './agents/AgentUsageBreakdown';
 import OrchestrationProgress from './agents/OrchestrationProgress';
@@ -93,6 +99,8 @@ const DRAWER_WIDTH = 420;
 const ENABLED_AGENTS_STORAGE_KEY = 'crossbar_enabled_agents';
 const PAPERCLIP_KEY_STORAGE_KEY = 'crossbar_paperclip_api_key';
 
+const loadPaperclipAcknowledgement = () => readPaperclipAcknowledgement(localStorage);
+
 const loadPaperclipKey = () => {
   try {
     return localStorage.getItem(PAPERCLIP_KEY_STORAGE_KEY) || '';
@@ -101,7 +109,7 @@ const loadPaperclipKey = () => {
   }
 };
 
-/** The user's agent switches from the last visit; every agent on by default. */
+/** The user's agent switches from the last visit, subject to Paperclip consent. */
 const loadEnabledAgents = () => {
   try {
     const saved = JSON.parse(localStorage.getItem(ENABLED_AGENTS_STORAGE_KEY));
@@ -109,7 +117,11 @@ const loadEnabledAgents = () => {
       const merged = Object.fromEntries(
         AGENT_ORDER.map((id) => [id, typeof saved[id] === 'boolean' ? saved[id] : DEFAULT_ENABLED_AGENTS[id]]),
       );
-      if (enabledCount(merged) > 0) return merged;
+      const consentSafeAgents = enforcePaperclipAcknowledgement(
+        merged,
+        loadPaperclipAcknowledgement(),
+      );
+      if (enabledCount(consentSafeAgents) > 0) return consentSafeAgents;
     }
   } catch {
     // Storage blocked or corrupt: fall through to the defaults.
@@ -161,6 +173,8 @@ function ChatLayout({
   const [reasoningEnabled, setReasoningEnabled] = useState(false);
   const [reasoningEffort, setReasoningEffort] = useState('medium');
   const [enabledAgents, setEnabledAgents] = useState(loadEnabledAgents);
+  const [paperclipAcknowledged, setPaperclipAcknowledged] = useState(loadPaperclipAcknowledgement);
+  const [paperclipConsentOpen, setPaperclipConsentOpen] = useState(false);
   const [serverAgentCatalog, setAgentCatalog] = useState(FALLBACK_CATALOG);
   const [paperclipKey, setPaperclipKey] = useState(loadPaperclipKey);
   const trimmedPaperclipKey = paperclipKey.trim();
@@ -199,6 +213,21 @@ function ChatLayout({
     setTutorialOpen(false);
     try { localStorage.setItem('crossbar_tutorial_seen', '1'); } catch {}
   };
+
+  const handleAgentChange = useCallback((id, value) => {
+    if (id === 'paperclip' && value && !paperclipAcknowledged) {
+      setPaperclipConsentOpen(true);
+      return;
+    }
+    setEnabledAgents((current) => ({ ...current, [id]: value }));
+  }, [paperclipAcknowledged]);
+
+  const handlePaperclipAcknowledgement = useCallback(() => {
+    rememberPaperclipAcknowledgement(localStorage);
+    setPaperclipAcknowledged(true);
+    setPaperclipConsentOpen(false);
+    setEnabledAgents((current) => ({ ...current, paperclip: true }));
+  }, []);
 
   // Autocomplete hint visibility
   const [showAutocompleteHint, setShowAutocompleteHint] = useState(true);
@@ -2218,7 +2247,7 @@ function ChatLayout({
                 <AgentToggleList
                   catalog={agentCatalog}
                   enabled={enabledAgents}
-                  onChange={(id, value) => setEnabledAgents((current) => ({ ...current, [id]: value }))}
+                  onChange={handleAgentChange}
                   disabled={isLoading}
                   lockedOn={semanticSearchEnabled ? ['knowledge_graph'] : []}
                   lockedOff={semanticSearchEnabled ? ['paperclip', 'pubtator3'] : []}
@@ -2587,6 +2616,12 @@ function ChatLayout({
           </Alert>
         </Zoom>
       </Snackbar>
+
+      <PaperclipConsentDialog
+        open={paperclipConsentOpen}
+        onClose={() => setPaperclipConsentOpen(false)}
+        onAcknowledge={handlePaperclipAcknowledgement}
+      />
     </Box>
   );
 }

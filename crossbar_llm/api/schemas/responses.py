@@ -22,18 +22,20 @@ class AgentRunResult(BaseModel):
 
 class RoutingDecision(BaseModel):
     selected: list[AgentId] = Field(
-        description="Runnable agents selected by the user, in execution order."
+        description="Runnable agents selected for execution."
     )
-    reasons: dict[AgentId, str] = Field(
-        default_factory=dict,
-        description="Legacy per-agent selection reasons, retained for compatibility.",
-    )
-    skipped: dict[AgentId, str] = Field(
-        default_factory=dict,
-        description="Agents that were not asked, and why.",
-    )
+    reasons: dict[AgentId, str] = Field(default_factory=dict)
+    skipped: dict[AgentId, str] = Field(default_factory=dict)
     rationale: str = ""
     standalone_question: str | None = None
+
+    literature_question: str | None = None
+    literature_applicable: bool | None = None
+    graph_specific_requests: list[str] = Field(default_factory=list)
+    removed_from_literature_question: list[str] = Field(default_factory=list)
+    adaptation_reason: str | None = None
+    adaptation_confidence: Literal["high", "medium", "low"] | None = None
+
     strategy: Literal["user_selected", "llm", "single_agent", "fallback"]
 
 
@@ -61,7 +63,10 @@ class OrchestrationResult(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     usage: dict[str, Any] = Field(
         default_factory=dict,
-        description="The orchestrator's own LLM calls (relevance, rewriting, synthesis).",
+        description=(
+            "The orchestrator's own LLM calls (relevance, question adaptation, "
+            "and synthesis)."
+        ),
     )
 
 

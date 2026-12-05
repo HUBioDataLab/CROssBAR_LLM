@@ -7,6 +7,12 @@ describe('linkifyCitations', () => {
     );
   });
 
+  test('links a PMID without surrounding square brackets', () => {
+    expect(linkifyCitations('Evidence: PMID:4544753.')).toBe(
+      'Evidence: \\[[PMID:4544753](<https://pubmed.ncbi.nlm.nih.gov/4544753/>)\\].',
+    );
+  });
+
   test('links every identifier in a mixed group', () => {
     const out = linkifyCitations('[PMID:1; PMCID:PMC42; DOI:10.1000/a_b(1)]');
     expect(out).toContain('[PMID:1](<https://pubmed.ncbi.nlm.nih.gov/1/>)');

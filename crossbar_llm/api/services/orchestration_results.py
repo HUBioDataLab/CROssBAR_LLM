@@ -126,13 +126,27 @@ def orchestrator_usage(run: RequestRun) -> dict[str, Any]:
 # ---------------------------------------------------------------- routing
 
 
-def routing_decision(plan: AgentPlan, selection: AgentSelection) -> RoutingDecision:
+def routing_decision(
+    plan: AgentPlan,
+    selection: AgentSelection,
+) -> RoutingDecision:
+    skipped = dict(selection.skipped)
+    skipped.update(plan.skipped)
+
     return RoutingDecision(
         selected=list(plan.selected),
         reasons=plan.reasons,
-        skipped=dict(selection.skipped),
+        skipped=skipped,
         rationale=plan.rationale,
         standalone_question=plan.standalone_question,
+        literature_question=plan.literature_question,
+        literature_applicable=plan.literature_applicable,
+        graph_specific_requests=list(plan.graph_specific_requests),
+        removed_from_literature_question=list(
+            plan.removed_from_literature_question
+        ),
+        adaptation_reason=plan.adaptation_reason,
+        adaptation_confidence=plan.adaptation_confidence,
         strategy=plan.strategy,
     )
 

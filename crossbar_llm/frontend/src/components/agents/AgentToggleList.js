@@ -83,11 +83,11 @@ function AgentToggleList({
               inputProps={{ spellCheck: false }}
               helperText={(
                 <>
-                  Stored only in this browser and sent with your questions.
+                  Paperclip is an external scientific literature retrieval service provided by GXL. To use this agent, provide your own Paperclip API key.
                   {KEY_SIGNUP_URLS[info.id] && (
                     <>
                       {' '}
-                      <Link href={KEY_SIGNUP_URLS[info.id]} target="_blank" rel="noreferrer">Get a key</Link>
+                      <Link href={KEY_SIGNUP_URLS[info.id]} target="_blank" rel="noreferrer">Get your Paperclip key</Link>
                     </>
                   )}
                 </>

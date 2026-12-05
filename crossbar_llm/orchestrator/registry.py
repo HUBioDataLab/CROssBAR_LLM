@@ -44,7 +44,7 @@ AGENT_SPECS: dict[AgentId, AgentSpec] = {
         name="Paperclip",
         tag="Paperclip",
         kind="literature",
-        summary="Broad literature search with citable source links.",
+        summary="Retrieves scientific literature and supporting evidence through Paperclip by GXL.",
     ),
     AgentId.PUBTATOR3: AgentSpec(
         id=AgentId.PUBTATOR3,
