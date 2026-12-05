@@ -1,5 +1,5 @@
 from neo4j import GraphDatabase, Query
-from .config import Neo4jConfig, VectorMappings, FullTextIndexMappings
+from .config import Neo4jConfig, VectorMappings, FullTextIndexMappings, Neo4jResultFormattingConfig
 from pydantic import validate_call
 from typing_extensions import Self
 from typing import Any
@@ -233,21 +233,62 @@ class Neo4jClient:
             return version
 
     @validate_call
-    def remove_embedding_attribute(self, data: dict) -> dict:
+    def remove_embedding_attribute(
+        self,
+        data: dict,
+        embedding_aliases: set[str] | None = None,
+    ) -> dict:
+        """
+        Remove embedding fields from a Neo4j result dictionary in place.
 
+        A field is removed when its normalized key contains ``"embedding"``
+        or matches an alias previously identified from the Cypher query.
+        Nested dictionaries and direct collections of dictionaries are
+        processed recursively.
+
+        Args:
+            data:
+                Neo4j result dictionary to clean. The dictionary is modified
+                in place.
+            embedding_aliases:
+                Normalized output aliases that represent embedding properties.
+                For example, ``{"vector"}`` when the query contains
+                ``RETURN node.embedding AS vector``.
+
+        Returns:
+            The same result dictionary after embedding fields have been removed.
+        """
+
+        embedding_aliases = embedding_aliases or set()
         keys_to_delete = set()
 
-        for k, v in data.items():
-            if "embedding" in k:
-                keys_to_delete.add(k)
+        for key, value in data.items():
+            normalized_key = self._normalize_cypher_key(str(key))
 
-            elif isinstance(v, dict):
-                data[k] = self.remove_embedding_attribute(v)
+            is_embedding_field = (
+                "embedding" in normalized_key
+                or normalized_key in embedding_aliases
+            )
 
-            elif isinstance(v, list):
-                for i in range(len(v)):
-                    if isinstance(v[i], dict):
-                        v[i] = self.remove_embedding_attribute(v[i])
+            if is_embedding_field:
+                keys_to_delete.add(key)
+
+            elif isinstance(value, dict):
+                data[key] = self.remove_embedding_attribute(
+                    data=value,
+                    embedding_aliases=embedding_aliases
+                )
+
+            elif isinstance(value, (list, tuple, set)):
+                data[key] = [
+                    self.remove_embedding_attribute(
+                        data=item,
+                        embedding_aliases=embedding_aliases
+                    )
+                    if isinstance(item, dict)
+                    else item
+                    for item in value
+                ]
 
         for k in keys_to_delete:
             del data[k]
@@ -261,7 +302,220 @@ class Neo4jClient:
         )
 
         return data
+
+    @validate_call
+    def _normalize_cypher_key(self, key: str) -> str:
+        """
+        Normalize a Cypher property name or output alias for comparison.
+
+        The final component after a dot is selected, surrounding whitespace
+        and backticks are removed, and the result is converted to lowercase.
+
+        Args:
+            key:
+                Cypher property name or output alias, such as
+                ``"relation.pubmed_ids"`` or ```publication evidence```.
+
+        Returns:
+            The normalized final key component.
+        """
+
+        final_component = key.rsplit(".", maxsplit=1)[-1]
+
+        return (
+            final_component
+            .strip()
+            .strip("`")
+            .casefold()
+        )
+
+    @validate_call
+    def extract_embedding_aliases(self, query: str) -> set[str]:
+        """
+        Extract aliases assigned directly to embedding properties.
+
+        For example, ``RETURN protein.embedding AS vector`` produces
+        ``{"vector"}``. Matching is limited to direct property aliases;
+        embedding properties wrapped in functions or passed through multiple
+        aliasing steps may not be detected.
+
+        Args:
+            query:
+                Cypher query to inspect.
+
+        Returns:
+            A set containing normalized output aliases for embedding fields.
+        """
+
+        aliases: set[str] = set()
+
+        for match in Neo4jResultFormattingConfig.EMBEDDING_ALIAS_PATTERN.finditer(query):
+            property_name = self._normalize_cypher_key(
+                match.group("property")
+            )
+            alias = self._normalize_cypher_key(
+                match.group("alias")
+            )
+
+            if "embedding" in property_name:
+                aliases.add(alias)
+
+        logger.debug(
+            "Extracted embedding aliases from Cypher query",
+            event_type="embedding_aliases_extracted",
+            component="Neo4jClient.extract_embedding_aliases",
+            alias_exist=True if aliases else False,
+            aliases=sorted(aliases),
+        )
+
+        return aliases
+
+
+    @validate_call
+    def extract_pmid_aliases(self, query: str) -> dict[str, str]:
+        """
+        Map aliased PMID output fields to their original property names.
+
+        For example, ``RETURN relation.pubmed_ids AS evidence`` produces
+        ``{"evidence": "pubmed_ids"}``. Matching is limited to direct property
+        aliases.
+
+        Args:
+            query:
+                Cypher query to inspect.
+
+        Returns:
+            A dictionary mapping each normalized output alias to its normalized
+            PMID property name.
+        """
+
+        aliases: dict[str, str] = {}
+
+        for match in Neo4jResultFormattingConfig.PMID_ALIAS_PATTERN.finditer(query):
+            property_name = self._normalize_cypher_key(
+                match.group("property")
+            )
+            alias = self._normalize_cypher_key(
+                match.group("alias")
+            )
+
+            if property_name in Neo4jResultFormattingConfig.PMID_KEYS:
+                aliases[alias] = property_name
+
+        logger.debug(
+            "Extracted PMID aliases from Cypher query",
+            event_type="pmid_aliases_extracted",
+            component="Neo4jClient.extract_pmid_aliases",
+            alias_exist=True if aliases else False,
+            aliases=aliases,
+        )
+
+        return aliases
+
+    @validate_call
+    def add_pmid_curie_prefix(
+        self,
+        data: dict,
+        pmid_aliases: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+
+        """
+        Format PMID values in a Neo4j result dictionary in place.
+
+        Fields are treated as PMID fields when their normalized key is listed
+        in ``PMID_KEYS`` or matches an alias extracted from the Cypher query.
+        Integer and numeric-string values are converted to the ``<prefix><sep><id>``
+        CURIE format. Nested dictionaries and direct collections of
+        dictionaries are processed recursively.
+
+        Args:
+            data:
+                Neo4j result dictionary to format. The dictionary is modified
+                in place.
+            pmid_aliases:
+                Mapping from normalized output aliases to their original PMID
+                property names.
+
+        Returns:
+            The same result dictionary with recognized PMID values formatted.
+        """
+
+        pmid_aliases = pmid_aliases or {}
+
+        for key, value in data.items():
+            normalized_key = self._normalize_cypher_key(key)
+
+            is_pmid_field = (
+                normalized_key in Neo4jResultFormattingConfig.PMID_KEYS
+                or
+                normalized_key in pmid_aliases
+            )
+
+            if is_pmid_field:
+                data[key] = self._format_pmid_value(value)
+                continue
+
+            if isinstance(value, dict):
+                data[key] = self.add_pmid_curie_prefix(
+                    data=value,
+                    pmid_aliases=pmid_aliases
+                )
+
+
+            elif isinstance(value, (list, tuple, set)):
+                data[key] = [
+                    self.add_pmid_curie_prefix(
+                        data=item,
+                        pmid_aliases=pmid_aliases
+                    )
+                    if isinstance(item, dict)
+                    else item
+                    for item in value
+                ]
+
+        return data
     
+    @validate_call
+    def _format_pmid_value(self, value: Any, prefix: str = "PMID", sep: str = ":") -> Any:
+        """
+        Format one PMID value or collection of PMID values as CURIEs.
+
+        Integer values and strings containing only digits are converted to
+        ``<prefix><sep><value>``. Lists and tuples are processed recursively.
+
+        Args:
+            value:
+                PMID value or collection of PMID values to format.
+            prefix:
+                Identifier prefix. Defaults to ``"PMID"``.
+            sep:
+                Separator between the prefix and identifier. Defaults to ``":"``.
+
+        Returns:
+            The formatted value, preserving list and tuple container types.
+        """
+
+        if isinstance(value, list):
+            return [
+                self._format_pmid_value(item)
+                for item in value
+            ]
+
+        if isinstance(value, tuple):
+            return tuple(
+                self._format_pmid_value(item)
+                for item in value
+            )
+
+        if isinstance(value, int) and not isinstance(value, bool):
+            return f"{prefix}{sep}{value}"
+
+        if isinstance(value, str) and value.strip().isdigit():
+            return f"{prefix}{sep}{value.strip()}"
+
+
+        return value
+        
     @log_execution_time(logger, component="Neo4jClient.create_vector_indexes")
     @validate_call
     def create_vector_indexes(self, similarity_function: str = "cosine") -> bool:
@@ -552,6 +806,11 @@ class Neo4jClient:
             text=query,
             timeout=self.cfg.neo4j_query_timeout
         )
+
+        # extract pmid and embedding aliases
+        pmid_aliases = self.extract_pmid_aliases(query)
+        embedding_aliases = self.extract_embedding_aliases(query)
+
         with self.driver.session(
             database=self.cfg.neo4j_db_name,
             default_access_mode=neo4j.READ_ACCESS,
@@ -562,11 +821,13 @@ class Neo4jClient:
                 else:
                     records = session.run(timed_query, parameters)
 
-                # Remove embedding attributes from the results that confuse LLMs
+                # Remove embedding fields and format PMID values in query results
                 results = []
                 for res in records:
                     data = res.data()
-                    results.append(self.remove_embedding_attribute(data))
+                    data = self.remove_embedding_attribute(data, embedding_aliases)
+                    data = self.add_pmid_curie_prefix(data, pmid_aliases)
+                    results.append(data)
 
                 if not results:
                     logger.warning(
