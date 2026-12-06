@@ -63,7 +63,7 @@ class FileGuard:
         await upload.seek(0)
 
         if meta.suffix == "npy":
-            array = np.load(io.BytesIO(raw))
+            array = np.load(io.BytesIO(raw), allow_pickle=False)
             await self.validate_embedding(array)
 
             return array
