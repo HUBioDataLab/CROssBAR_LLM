@@ -5,11 +5,19 @@
 ```text
 crossbar_llm_github/
 ├── crossbar_llm/
-│   ├── agent_tools/       # Agent, LLM, prompt, logging, and Neo4j logic
-│   ├── api/               # FastAPI backend
+│   ├── agent_tools/       # Knowledge Graph agent, entity resolution, and Neo4j integration
+│   ├── api/               # FastAPI routes, schemas, services, and application setup
 │   ├── frontend/          # React chat application
-│   └── tests/             # Python tests
+│   ├── orchestrator/      # Multi-agent coordination and answer synthesis
+│   ├── paperclip_tools/   # Paperclip literature-search agent
+│   ├── pubtator3_tools/   # PubTator3 biomedical-literature agent
+│   └── tests/             # Backend and agent tests
 ├── benchmarks/            # Separate uv project for benchmark and analysis code
+│   ├── bioasq/            # BioASQ benchmark workflows
+│   └── biohopr/           # BioHopR benchmark workflows
+├── docker/                # Container startup resources
+├── scripts/
+│   └── neo4j/             # Neo4j setup and maintenance scripts
 ├── pyproject.toml         
 ├── uv.lock                
 ├── requirements.txt       # Dependency list used to initialize/update the uv project
@@ -75,6 +83,19 @@ by default. Each can be enabled independently from the chat settings. When both
 are enabled, they run concurrently after the biological-relevance check;
 Paperclip requires `PAPERCLIP_API_KEY`. Set `PAPERCLIP_DISABLE_REST=1` to force
 its MCP-only transport.
+
+## Create the Neo4j Indexes
+
+Creating the configured Neo4j full-text and vector indexes is required for
+some repository functionality. In particular, full-text indexes support entity
+resolution, while vector indexes support embedding search in Knowledge Graph.
+
+After configuring the Neo4j environment variables, run this command from the
+repository root:
+
+```bash
+uv run python scripts/neo4j/create_indexes.py
+```
 
 ## Run the Backend API
 
