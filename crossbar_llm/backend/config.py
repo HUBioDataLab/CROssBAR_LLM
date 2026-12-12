@@ -56,7 +56,7 @@ PROVIDER_DISPLAY_NAME = {
 }
 
 PRODUCTION_FREE_ENV_MODELS = {
-    "gpt-5-mini",
+    "gpt-5.4-mini",
     "gemini-3-flash-preview",
 }
 
