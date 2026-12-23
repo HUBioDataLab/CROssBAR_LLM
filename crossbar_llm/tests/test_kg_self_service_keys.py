@@ -17,7 +17,7 @@ from crossbar_llm.api.main import app
 from crossbar_llm.api.routers.kg_keys import get_settings
 from crossbar_llm.api.schemas.kg import KgSchemaResponse
 from crossbar_llm.api.services.api_key_store import ApiKeyStore, digest_secret
-from scripts.kg_api_keys import main as keys_cli
+from crossbar_llm.api.kg_api_keys import main as keys_cli
 
 OPERATOR = "operator-secret-0123456789"
 REQUEST = {

@@ -1,11 +1,13 @@
 """List and revoke self-service knowledge-graph API keys.
 
-Run from the repository root, with the same KG_API_KEY_DB_PATH as the server
-(inside the container: `docker exec -it <container> uv run python scripts/kg_api_keys.py ...`):
+Run it with the same KG_API_KEY_DB_PATH as the server. In the container:
 
-    uv run python scripts/kg_api_keys.py list            # active keys
-    uv run python scripts/kg_api_keys.py list --all      # revoked ones too
-    uv run python scripts/kg_api_keys.py revoke <key_id>
+    docker exec <container> python -m crossbar_llm.api.kg_api_keys list          # active keys
+    docker exec <container> python -m crossbar_llm.api.kg_api_keys list --all    # revoked ones too
+    docker exec <container> python -m crossbar_llm.api.kg_api_keys revoke <key_id>
+
+Locally, from the repository root: `uv run python -m crossbar_llm.api.kg_api_keys list`.
+The same list is on the dashboard's "API keys" page.
 
 Secrets are never stored, so they cannot be listed; a key is identified by its
 id, which is also the part after `cbk_` in the key itself.

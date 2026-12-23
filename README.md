@@ -148,12 +148,21 @@ stored. Self-service keys get lower limits
 2 in flight), cannot use `ask`, and are capped per network
 (`kg_api_keys_per_ip_per_day`, default 3) and per e-mail
 (`kg_api_active_keys_per_email`, default 3 active). The holder can revoke a key
-with `DELETE /v1/kg/keys/current`; operators list and revoke keys with:
+with `DELETE /v1/kg/keys/current`. Operators see the requests (name, e-mail,
+purpose) and revoke keys on the dashboard's *API keys* page, or from a shell:
 
 ```bash
-uv run python scripts/kg_api_keys.py list          # --all includes revoked keys
-uv run python scripts/kg_api_keys.py revoke <key_id>
+# in the container (locally: uv run python -m ...)
+docker exec <container> python -m crossbar_llm.api.kg_api_keys list   # --all includes revoked keys
+docker exec <container> python -m crossbar_llm.api.kg_api_keys revoke <key_id>
 ```
+
+The dashboard's API (`/dashboard/api/kg-keys`) is reachable through the same
+backend as the public API, so it does not rely on the proxy's login alone: it
+answers only requests carrying `X-Dashboard-Proxy-Secret` equal to
+`DASHBOARD_PROXY_SECRET`, a header the proxy adds on its OAuth-protected
+dashboard route and nowhere else. Without that variable the page's API is
+off in production (in development it is open, for local work).
 
 `GET /v1/kg/info` (public) reports what the server offers; `POST /v1/kg/keys`
 (public) issues keys.

@@ -186,3 +186,22 @@ class IssuedApiKey(BaseModel):
 class RevokedApiKey(BaseModel):
     key_id: str
     revoked: bool
+
+
+class DashboardApiKey(BaseModel):
+    """A self-service key request as operators see it (never the secret)."""
+
+    key_id: str
+    name: str
+    email: str
+    purpose: str
+    created_at: datetime
+    revoked_at: datetime | None
+    active: bool
+
+
+class DashboardApiKeyList(BaseModel):
+    self_service_enabled: bool
+    active_count: int
+    total_count: int
+    keys: list[DashboardApiKey] = Field(description="Newest first.")

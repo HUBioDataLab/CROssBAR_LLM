@@ -44,12 +44,20 @@ class EnvSettings(BaseSettings):
         default=False, alias="KG_API_SELF_SERVICE_ENABLED"
     )
     kg_api_key_db_path: Path | None = Field(default=None, alias="KG_API_KEY_DB_PATH")
+    # Shared secret the reverse proxy adds as `X-Dashboard-Proxy-Secret` on its
+    # OAuth-protected dashboard route only. The dashboard API is also reachable
+    # through the public API route, so this header, not the proxy's login, is
+    # what lets a request in. Unset means the dashboard API is off in production.
+    dashboard_proxy_secret: SecretStr | None = Field(
+        default=None, alias="DASHBOARD_PROXY_SECRET"
+    )
 
     @field_validator(
         "paperclip_api_key",
         "paperclip_disable_rest",
         "kg_api_keys",
         "kg_api_key_db_path",
+        "dashboard_proxy_secret",
         mode="before",
     )
     @classmethod
