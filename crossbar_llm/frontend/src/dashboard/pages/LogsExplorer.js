@@ -25,6 +25,7 @@ import {
   Clear as ClearIcon,
 } from '@mui/icons-material';
 import { getLogs, getFilters } from '../services/api';
+import { searchTypeInfo, searchTypeLabel } from '../services/searchTypes';
 import { format, parseISO } from 'date-fns';
 import { tz } from '@date-fns/tz';
 
@@ -38,6 +39,7 @@ function StatusChip({ status }) {
     failed: 'error',
     in_progress: 'warning',
     pending: 'default',
+    cancelled: 'warning',
   };
   return (
     <Chip
@@ -53,13 +55,7 @@ function StatusChip({ status }) {
 // ---------- Type chip ----------
 
 function TypeChip({ searchType }) {
-  const config = {
-    generate_and_execute: { label: 'Generate & Execute', color: 'primary' },
-    db_search: { label: 'Generate Only', color: 'default' },
-    query_execution: { label: 'Execute Only', color: 'secondary' },
-    query_execution_with_retry: { label: 'Execute Only', color: 'secondary' },
-  };
-  const c = config[searchType] || { label: searchType || '-', color: 'default' };
+  const c = searchTypeInfo(searchType);
   return (
     <Chip
       label={c.label}
@@ -281,14 +277,6 @@ export default function LogsExplorer() {
     },
   ];
 
-  // Type label helper for the filter dropdown
-  const typeLabel = (t) => {
-    if (t === 'generate_and_execute') return 'Generate & Execute';
-    if (t === 'db_search') return 'Generate Only';
-    if (t === 'query_execution') return 'Execute Only';
-    return t;
-  };
-
   return (
     <Box>
       {/* Filter bar */}
@@ -328,7 +316,7 @@ export default function LogsExplorer() {
               >
                 <MenuItem value="">All</MenuItem>
                 {(filters?.search_types || []).map((t) => (
-                  <MenuItem key={t} value={t}>{typeLabel(t)}</MenuItem>
+                  <MenuItem key={t} value={t}>{searchTypeLabel(t)}</MenuItem>
                 ))}
               </Select>
             </FormControl>

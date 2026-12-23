@@ -26,6 +26,7 @@ import {
   ContentCopy as CopyIcon,
   CheckCircle as CompletedIcon,
   Error as ErrorIcon,
+  Cancel as CancelledIcon,
   HourglassEmpty as PendingIcon,
   Schedule as DurationIcon,
   Link as LinkIcon,
@@ -35,6 +36,7 @@ import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/pris
 import { getLogDetail } from '../services/api';
 import { format, parseISO } from 'date-fns';
 import { tz } from '@date-fns/tz';
+import { searchTypeInfo, searchTypeLabel } from '../services/searchTypes';
 
 const DASHBOARD_TZ = tz('Europe/Istanbul');
 
@@ -51,20 +53,13 @@ function formatTokens(n) {
   return n.toLocaleString();
 }
 
-function searchTypeLabel(t) {
-  if (t === 'generate_and_execute') return 'Generate & Execute';
-  if (t === 'db_search') return 'Generate Only';
-  if (t === 'query_execution') return 'Execute Only';
-  if (t === 'query_execution_with_retry') return 'Execute Only';
-  return t || '-';
-}
-
 function StatusChip({ status }) {
   const map = {
     completed: { color: 'success', icon: <CompletedIcon sx={{ fontSize: 14 }} /> },
     failed: { color: 'error', icon: <ErrorIcon sx={{ fontSize: 14 }} /> },
     in_progress: { color: 'warning', icon: <PendingIcon sx={{ fontSize: 14 }} /> },
     pending: { color: 'default', icon: <PendingIcon sx={{ fontSize: 14 }} /> },
+    cancelled: { color: 'warning', icon: <CancelledIcon sx={{ fontSize: 14 }} /> },
   };
   const cfg = map[status] || map.pending;
   return (
@@ -609,7 +604,7 @@ export default function LogDetail() {
             <Chip
               label={searchTypeLabel(log.search_type)}
               size="small"
-              color={log.search_type === 'generate_and_execute' ? 'primary' : 'default'}
+              color={searchTypeInfo(log.search_type).color}
               variant="outlined"
             />
           </Box>

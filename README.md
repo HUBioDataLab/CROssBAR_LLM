@@ -157,12 +157,22 @@ docker exec <container> python -m crossbar_llm.api.kg_api_keys list   # --all in
 docker exec <container> python -m crossbar_llm.api.kg_api_keys revoke <key_id>
 ```
 
-The dashboard's API (`/dashboard/api/kg-keys`) is reachable through the same
+The dashboard's API (`/dashboard/api/*`: key requests here, and the chat
+records behind the *Overview* and *Logs* pages) is reachable through the same
 backend as the public API, so it does not rely on the proxy's login alone: it
 answers only requests carrying `X-Dashboard-Proxy-Secret` equal to
 `DASHBOARD_PROXY_SECRET`, a header the proxy adds on its OAuth-protected
-dashboard route and nowhere else. Without that variable the page's API is
+dashboard route and nowhere else. Without that variable the dashboard's API is
 off in production (in development it is open, for local work).
+
+Each chat request (question, review approval) is recorded as one JSON line in
+`query_log_YYYY-MM-DD.jsonl` (UTC day) under `QUERY_LOG_DIR`, by default
+`crossbar_llm/agent_tools/logs/queries`; keep it on a volume. A record holds
+the question, model, status, timings, generated Cypher, result count with a
+three-row sample, the answer, per-agent steps and token counts. It never holds
+the client's IP, the raw browser cookie or a user's own API key; the browser is
+identified by a one-way hash only. A failed write is logged and never fails the
+request.
 
 `GET /v1/kg/info` (public) reports what the server offers; `POST /v1/kg/keys`
 (public) issues keys.

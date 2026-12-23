@@ -65,6 +65,11 @@ from crossbar_llm.api.services.kg_runner import (
 )
 from crossbar_llm.api.services.literature_service import LiteratureService
 from crossbar_llm.api.services.orchestration_events import EventSink, discard_events
+from crossbar_llm.api.services.query_log import (
+    RESUME_SEARCH_TYPE,
+    QueryLog,
+    QueryTrace,
+)
 from crossbar_llm.api.services.orchestration_results import (
     AgentOutcome,
     AgentSelection,
@@ -100,13 +105,15 @@ class AgentService:
     def __init__(
             self,
             settings: Settings = Settings(),
-            session_store: SessionStore = session_store
+            session_store: SessionStore = session_store,
+            query_log: QueryLog | None = None,
         ):
 
         self.neo4j_config = Neo4jConfig()
         self.settings = settings
         self.session_store = session_store
         self.literature_service = LiteratureService(settings)
+        self.query_log = query_log or QueryLog(settings.query_log_directory)
 
     async def aclose(self) -> None:
         await self.literature_service.aclose()
@@ -536,9 +543,33 @@ class AgentService:
 
     # --------------------------------------------------------------- requests
 
+    async def _logged(
+        self, trace: QueryTrace, work: Coroutine[Any, Any, Any]
+    ) -> ChatResponse | PendingResumeResponse:
+        """Run one request and write its dashboard record, however it ends."""
+        response = None
+        error: BaseException | None = None
+        try:
+            response = await work
+            return response
+        except BaseException as exc:  # Cancellation is recorded too, then re-raised.
+            error = exc
+            raise
+        finally:
+            self.query_log.record(trace, response, error)
+
     async def _answer_question(self, **kwargs: Any) -> ChatResponse | PendingResumeResponse:
         with self._exclusive(kwargs["session_id"], kwargs["browser_id"]):
-            return await self._answer_question_exclusively(**kwargs)
+            trace = QueryTrace(
+                session_id=kwargs["session_id"],
+                browser_id=kwargs["browser_id"],
+                search_type=kwargs["search_mode"].value,
+                payload=kwargs["payload"],
+                question=kwargs["payload"].question,
+            )
+            return await self._logged(
+                trace, self._answer_question_exclusively(**kwargs, trace=trace)
+            )
 
     async def _answer_question_exclusively(
         self,
@@ -549,6 +580,7 @@ class AgentService:
         search_mode: SearchMode,
         initial_state: dict[str, Any],
         emit: EventSink | None,
+        trace: QueryTrace,
     ) -> ChatResponse | PendingResumeResponse:
         session = self.require_session(session_id, browser_id)
         is_vector = search_mode == SearchMode.VECTOR_SEARCH
@@ -556,6 +588,7 @@ class AgentService:
         run = self._new_run(
             session_id=session_id, browser_id=browser_id, payload=payload, emit=emit
         )
+        trace.run = run
         question = payload.question
 
         await run.emit(
@@ -765,7 +798,16 @@ class AgentService:
         ) -> ChatResponse | PendingResumeResponse:
 
         with self._exclusive(session_id, browser_id):
-            return await self._resume_exclusively(session_id, browser_id, payload, emit)
+            trace = QueryTrace(
+                session_id=session_id,
+                browser_id=browser_id,
+                search_type=RESUME_SEARCH_TYPE,
+                payload=payload,
+            )
+            return await self._logged(
+                trace,
+                self._resume_exclusively(session_id, browser_id, payload, emit, trace),
+            )
 
     async def _resume_exclusively(
             self,
@@ -773,6 +815,7 @@ class AgentService:
             browser_id: str,
             payload: ResumeRequest,
             emit: EventSink | None,
+            trace: QueryTrace,
         ) -> ChatResponse | PendingResumeResponse:
 
         session = self.require_session(session_id, browser_id)
@@ -781,9 +824,11 @@ class AgentService:
         plan, selection = results.resume_plan(
             session.pending_plan, self._select_agents(payload)
         )
+        trace.question = plan.standalone_question
         run = self._new_run(
             session_id=session_id, browser_id=browser_id, payload=payload, emit=emit
         )
+        trace.run = run
         routing = results.routing_decision(plan, selection)
         await run.emit(
             events.ORCHESTRATION_STARTED,

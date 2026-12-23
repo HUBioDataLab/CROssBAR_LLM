@@ -11,11 +11,14 @@ These are throwaway values for cookie signing and IP hashing; nothing here
 talks to a real service.
 """
 import os
+import tempfile
 
 import pytest
 
 os.environ.setdefault("BROWSER_COOKIE_SECRET", "test-browser-secret")
 os.environ.setdefault("RATE_LIMIT_IP_HASH_SECRET", "test-rate-limit-secret")
+# Services built at import write chat records; keep them out of the repo tree.
+os.environ.setdefault("QUERY_LOG_DIR", tempfile.mkdtemp(prefix="crossbar-query-log-"))
 
 
 @pytest.fixture(autouse=True)

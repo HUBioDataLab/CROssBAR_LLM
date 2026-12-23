@@ -7,6 +7,8 @@ runs for real is the orchestration itself: selection, concurrency, isolation,
 review deferral, resume and the response it builds.
 """
 import asyncio
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -26,6 +28,7 @@ from crossbar_llm.api.schemas.responses import AgentRunResult, PendingResumeResp
 from crossbar_llm.api.services import agent_service as agent_service_module
 from crossbar_llm.api.services import orchestration_results as results
 from crossbar_llm.api.services.agent_service import AgentService
+from crossbar_llm.api.services.query_log import QueryLog
 from crossbar_llm.api.services.session_store import SessionStore
 from crossbar_llm.orchestrator.registry import AgentId
 from crossbar_llm.orchestrator.schemas import QuestionAdaptationOutput
@@ -119,6 +122,8 @@ class _Harness:
         service.session_store = self.store
         service.literature_service = self.literature
         service.neo4j_config = None
+        self.query_log = QueryLog(Path(tempfile.mkdtemp(prefix="query-log-test-")))
+        service.query_log = self.query_log
         self.service = service
 
         def build_kg_graph(run):
@@ -218,6 +223,9 @@ class _Harness:
 
     def event_names(self):
         return [name for name, _ in self.events]
+
+    def records(self):
+        return list(self.query_log.entries())
 
 # ----------------------------------------------------------- the KG graph
 
@@ -994,3 +1002,113 @@ async def test_a_cancelled_request_releases_the_session(monkeypatch):
         await task
 
     assert harness.session.busy is False
+
+
+# ------------------------------------------------------------- query log
+
+
+@pytest.mark.asyncio
+async def test_an_answered_question_is_recorded_for_the_dashboard(monkeypatch):
+    harness = _Harness(monkeypatch)
+
+    response = await harness.ask()
+
+    [record] = harness.records()
+    assert record["status"] == "completed"
+    assert record["search_type"] == "db_search"
+    assert record["question"] == "What is the role of EGFR in cancer?"
+    assert record["session_id"] == harness.session_id
+    assert record["model_name"] == "gpt-4o-mini"
+    assert record["provider"] == "openai"
+    assert record["generated_query"] == "MATCH (g:Gene) RETURN g"
+    assert record["natural_language_response"] == response.final_answer
+    assert record["neo4j_execution"]["result_count"] == 1
+    assert record["neo4j_execution"]["result_sample"] == [{"g.id": "EGFR"}]
+    assert record["timestamp"].endswith("Z")
+    assert record["total_duration_ms"] >= 0
+    steps = [step["step_name"] for step in record["steps"]]
+    assert steps[0] == "routing"
+    assert "agent:knowledge_graph" in steps
+    # The browser is identified by a hash only; the raw cookie never lands.
+    assert record["client_id"].startswith("anon_")
+    assert BROWSER not in record["client_id"]
+
+
+@pytest.mark.asyncio
+async def test_a_review_pause_and_its_resume_are_recorded(monkeypatch):
+    review = {"question": "Q", "current_cypher": "MATCH (g:Gene) RETURN g"}
+    harness = _Harness(monkeypatch, graph=_FakeGraph(interrupt=review))
+
+    await harness.ask(execution_mode="generate")
+    harness.graph.interrupt = None
+    await harness.resume()
+
+    pending, resumed = harness.records()
+    assert pending["status"] == "pending"
+    assert pending["generated_query"] == "MATCH (g:Gene) RETURN g"
+    assert resumed["search_type"] == "resume"
+    assert resumed["review_action"] == "approve"
+    assert resumed["status"] == "completed"
+    assert resumed["question"]
+    assert resumed["request_id"] != pending["request_id"]
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_request_is_recorded_as_failed(monkeypatch):
+    review = {"question": "Q", "current_cypher": "MATCH (g:Gene) RETURN g"}
+    harness = _Harness(monkeypatch, graph=_FakeGraph(interrupt=review))
+    await harness.ask(execution_mode="generate")
+
+    with pytest.raises(HTTPException):
+        await harness.resume(cypher="MATCH (x) RETURN x")
+
+    failed = harness.records()[-1]
+    assert failed["status"] == "failed"
+    assert failed["error_type"] == "http_400"
+    assert failed["error"]
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_request_is_recorded_as_cancelled(monkeypatch):
+    started = asyncio.Event()
+    harness = _Harness(
+        monkeypatch, graph=_FakeGraph(started=started, release=asyncio.Event())
+    )
+
+    task = asyncio.create_task(harness.ask())
+    await asyncio.wait_for(started.wait(), timeout=1)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    [record] = harness.records()
+    assert record["status"] == "cancelled"
+    assert record["error_type"] == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_a_busy_session_is_not_recorded_twice(monkeypatch):
+    release = asyncio.Event()
+    started = asyncio.Event()
+    harness = _Harness(monkeypatch, graph=_FakeGraph(started=started, release=release))
+
+    first = asyncio.create_task(harness.ask())
+    await asyncio.wait_for(started.wait(), timeout=1)
+    with pytest.raises(HTTPException):
+        await harness.ask(question="A second question meanwhile")
+    release.set()
+    await first
+
+    assert [record["status"] for record in harness.records()] == ["completed"]
+
+
+@pytest.mark.asyncio
+async def test_a_failing_query_log_never_fails_the_request(monkeypatch):
+    harness = _Harness(monkeypatch)
+    blocked = Path(tempfile.mkdtemp()) / "not-a-directory"
+    blocked.write_text("a file where the log directory should be")
+    harness.service.query_log = QueryLog(blocked)
+
+    response = await harness.ask()
+
+    assert response.status == "completed"

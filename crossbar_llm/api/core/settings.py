@@ -51,6 +51,10 @@ class EnvSettings(BaseSettings):
     dashboard_proxy_secret: SecretStr | None = Field(
         default=None, alias="DASHBOARD_PROXY_SECRET"
     )
+    # Where each chat request's record goes for the dashboard (one JSONL file
+    # per UTC day). Defaults to `agent_tools/logs/queries`, which the deploy
+    # already keeps on a volume.
+    query_log_dir: Path | None = Field(default=None, alias="QUERY_LOG_DIR")
 
     @field_validator(
         "paperclip_api_key",
@@ -58,6 +62,7 @@ class EnvSettings(BaseSettings):
         "kg_api_keys",
         "kg_api_key_db_path",
         "dashboard_proxy_secret",
+        "query_log_dir",
         mode="before",
     )
     @classmethod
@@ -415,6 +420,12 @@ class Settings(BaseModel):
     def kg_api_key_db_file(self) -> Path:
         return self.env_settings.kg_api_key_db_path or (
             ConfigPaths.BASE_DIR / "data" / "kg_api_keys.sqlite3"
+        )
+
+    @property
+    def query_log_directory(self) -> Path:
+        return self.env_settings.query_log_dir or (
+            ConfigPaths.BASE_DIR / "logs" / "queries"
         )
 
     @property

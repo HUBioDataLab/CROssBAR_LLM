@@ -19,6 +19,7 @@ from crossbar_llm.api.routers.agents import router as agents_router
 from crossbar_llm.api.routers.kg import router as kg_router, register_kg_error_handlers
 from crossbar_llm.api.routers.kg_keys import router as kg_keys_router
 from crossbar_llm.api.routers.dashboard_kg_keys import router as dashboard_kg_keys_router
+from crossbar_llm.api.routers.dashboard_logs import router as dashboard_logs_router
 from crossbar_llm.api.core.api_keys import get_api_access
 from crossbar_llm.api.core.deps import get_kg_service, get_runtime_service
 from crossbar_llm.api.mcp_server import MCP_PATH, McpHttpEndpoint, build_mcp_server, run_mcp_server
@@ -119,9 +120,13 @@ app.include_router(
     kg_router
 )
 register_kg_error_handlers(app)
-# Operator view of self-service keys; see the module for how it is protected.
+# Operator dashboard data (API keys, chat records); see the modules for how
+# they are protected.
 app.include_router(
     dashboard_kg_keys_router
+)
+app.include_router(
+    dashboard_logs_router
 )
 app.router.routes.append(Route(MCP_PATH, endpoint=McpHttpEndpoint(_provider(get_api_access))))
 
