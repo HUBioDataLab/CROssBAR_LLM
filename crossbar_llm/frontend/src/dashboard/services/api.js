@@ -47,4 +47,11 @@ export const getLogDetail = (requestId) =>
 export const getFilters = () =>
   api.get('/api/filters').then((r) => r.data);
 
+// Self-service API key requests (KG API)
+export const getApiKeys = (includeRevoked = true) =>
+  api.get('/api/kg-keys', { params: { include_revoked: includeRevoked } }).then((r) => r.data);
+
+export const revokeApiKey = (keyId) =>
+  api.post(`/api/kg-keys/${encodeURIComponent(keyId)}/revoke`).then((r) => r.data);
+
 export default api;

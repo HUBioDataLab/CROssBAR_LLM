@@ -6,6 +6,7 @@ import Layout from './components/Layout';
 import Overview from './pages/Overview';
 import LogsExplorer from './pages/LogsExplorer';
 import LogDetail from './pages/LogDetail';
+import ApiKeys from './pages/ApiKeys';
 
 // ---------- Color Mode Context ----------
 
@@ -45,6 +46,7 @@ export default function DashboardApp() {
             <Route index element={<Overview />} />
             <Route path="logs" element={<LogsExplorer />} />
             <Route path="logs/:requestId" element={<LogDetail />} />
+            <Route path="api-keys" element={<ApiKeys />} />
           </Route>
         </Routes>
       </ThemeProvider>

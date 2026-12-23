@@ -27,6 +27,7 @@ import {
   ChevronRight as ExpandIcon,
   Menu as MenuIcon,
   BarChart as BrandIcon,
+  VpnKey as ApiKeysIcon,
 } from '@mui/icons-material';
 import { useColorMode } from '../DashboardApp';
 
@@ -36,12 +37,14 @@ const DRAWER_COLLAPSED = 68;
 const NAV_ITEMS = [
   { label: 'Overview', path: '/dashboard', icon: <DashboardIcon /> },
   { label: 'Logs Explorer', path: '/dashboard/logs', icon: <LogsIcon /> },
+  { label: 'API keys', path: '/dashboard/api-keys', icon: <ApiKeysIcon /> },
 ];
 
 function getPageTitle(pathname) {
   if (pathname === '/dashboard' || pathname === '/dashboard/') return 'Overview';
   if (pathname === '/dashboard/logs') return 'Logs Explorer';
   if (pathname.startsWith('/dashboard/logs/')) return 'Log Detail';
+  if (pathname.startsWith('/dashboard/api-keys')) return 'API keys';
   return 'Dashboard';
 }
 
@@ -52,6 +55,8 @@ function getBreadcrumbs(pathname) {
   } else if (pathname.startsWith('/dashboard/logs/')) {
     crumbs.push({ label: 'Logs Explorer', path: '/dashboard/logs' });
     crumbs.push({ label: 'Detail', path: pathname });
+  } else if (pathname.startsWith('/dashboard/api-keys')) {
+    crumbs.push({ label: 'API keys', path: '/dashboard/api-keys' });
   }
   return crumbs;
 }
