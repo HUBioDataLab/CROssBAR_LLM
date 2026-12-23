@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.routing import Route
 
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -15,14 +16,37 @@ from crossbar_llm.api.routers.resume import router as resume_router
 from crossbar_llm.api.routers.vector_search import router as vector_search_router
 from crossbar_llm.api.routers.models import router as models_router
 from crossbar_llm.api.routers.agents import router as agents_router
-from crossbar_llm.api.core.deps import get_runtime_service
+from crossbar_llm.api.routers.kg import router as kg_router, register_kg_error_handlers
+from crossbar_llm.api.routers.kg_keys import router as kg_keys_router
+from crossbar_llm.api.core.api_keys import get_api_access
+from crossbar_llm.api.core.deps import get_kg_service, get_runtime_service
+from crossbar_llm.api.mcp_server import MCP_PATH, McpHttpEndpoint, build_mcp_server, run_mcp_server
 
 settings = Settings()
 
 
+def _provider(dependency):
+    """`dependency`, honouring `app.dependency_overrides` like `Depends` does.
+
+    The MCP endpoint is plain ASGI, outside FastAPI's dependency injection;
+    resolving through the overrides keeps it on the same service and keys as
+    the REST routes, in production and in tests alike.
+    """
+    return lambda: app.dependency_overrides.get(dependency, dependency)()
+
+
 @asynccontextmanager
-async def lifespan(_app: FastAPI):
-    yield
+async def lifespan(app: FastAPI):
+    mcp_server = build_mcp_server(
+        _provider(get_kg_service),
+        _provider(get_api_access),
+        ask_enabled=settings.env_settings.kg_api_ask_enabled,
+    )
+    async with run_mcp_server(app, mcp_server):
+        yield
+    if get_kg_service.cache_info().currsize:
+        get_kg_service().close()
+        get_kg_service.cache_clear()
     # Only close a service that was actually built. `get_runtime_service` is
     # lru_cached, so calling it unconditionally here would CONSTRUCT one at
     # shutdown — Neo4j config and all — in any process that never served a
@@ -84,4 +108,15 @@ app.include_router(
 app.include_router(
     agents_router
 )
+
+# Programmatic access for other programs (BioAgents, notebooks, MCP clients):
+# bearer-key authenticated, see api/core/api_keys.py.
+app.include_router(
+    kg_keys_router
+)
+app.include_router(
+    kg_router
+)
+register_kg_error_handlers(app)
+app.router.routes.append(Route(MCP_PATH, endpoint=McpHttpEndpoint(_provider(get_api_access))))
 

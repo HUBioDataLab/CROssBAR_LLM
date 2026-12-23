@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Literal
 
 from pydantic_settings import (
@@ -30,8 +31,27 @@ class EnvSettings(BaseSettings):
         default=None,
         alias="PAPERCLIP_DISABLE_REST",
     )
+    # Keys for the programmatic knowledge-graph API (REST `/v1/kg` and MCP
+    # `/mcp`), comma separated, each `client-name:secret` (or a bare secret).
+    # Unset means the programmatic API is switched off.
+    kg_api_keys: SecretStr | None = Field(default=None, alias="KG_API_KEYS")
+    # `ask` runs the LLM Cypher agent on the server's own provider keys, so it
+    # is opt-in separately from the free, deterministic endpoints.
+    kg_api_ask_enabled: bool = Field(default=False, alias="KG_API_ASK_ENABLED")
+    # Lets visitors get their own key from the website (lower limits, no `ask`).
+    # Needs KG_API_KEY_DB_PATH on a persistent volume, or keys vanish on redeploy.
+    kg_api_self_service_enabled: bool = Field(
+        default=False, alias="KG_API_SELF_SERVICE_ENABLED"
+    )
+    kg_api_key_db_path: Path | None = Field(default=None, alias="KG_API_KEY_DB_PATH")
 
-    @field_validator("paperclip_api_key", "paperclip_disable_rest", mode="before")
+    @field_validator(
+        "paperclip_api_key",
+        "paperclip_disable_rest",
+        "kg_api_keys",
+        "kg_api_key_db_path",
+        mode="before",
+    )
     @classmethod
     def _blank_is_unset(cls, value):
         """Treat `KEY=` in a .env as "not configured" rather than as a value.
@@ -42,6 +62,14 @@ class EnvSettings(BaseSettings):
         """
         if isinstance(value, str) and not value.strip():
             return None
+        return value
+
+    @field_validator("kg_api_ask_enabled", "kg_api_self_service_enabled", mode="before")
+    @classmethod
+    def _blank_is_off(cls, value):
+        """A blank flag (as shipped in `.env.example`) means off."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return False
         return value
 
 
@@ -269,6 +297,84 @@ class Settings(BaseModel):
         ),
     )
 
+    # Programmatic knowledge-graph API (REST `/v1/kg` and MCP `/mcp`)
+    kg_api_rate_limit: str = Field(
+        default="120/minute;3000/hour;20000/day",
+        description=(
+            "Requests allowed per API key across REST and MCP. Generous next to "
+            "the browser limits because callers are agents issuing many small, "
+            "cheap lookups."
+        ),
+    )
+    kg_api_ask_rate_limit: str = Field(
+        default="5/minute;30/hour;100/day",
+        description=(
+            "`ask` calls allowed per API key. Each one runs several LLM calls "
+            "billed to this server, so it is far tighter than the rest."
+        ),
+    )
+    kg_api_query_timeout_seconds: float = Field(
+        default=30.0,
+        gt=0,
+        description=(
+            "Server-side transaction timeout for every programmatic query. Much "
+            "shorter than the chat agent's, since one caller's heavy Cypher "
+            "should not hold the database for minutes."
+        ),
+    )
+    kg_api_max_rows: int = Field(
+        default=500,
+        ge=1,
+        description="Most rows any programmatic query may return.",
+    )
+    kg_api_max_response_bytes: int = Field(
+        default=10 * 1024 * 1024,
+        ge=1024,
+        description=(
+            "Largest serialised result a programmatic query may return. The row "
+            "cap alone does not bound size: one `collect()` row can hold a "
+            "whole label."
+        ),
+    )
+    kg_api_max_concurrent_per_key: int = Field(
+        default=4,
+        ge=1,
+        description=(
+            "Requests one API key may have in flight at once. Each can hold a "
+            "worker thread and a Neo4j transaction for up to the query timeout."
+        ),
+    )
+    kg_api_self_service_rate_limit: str = Field(
+        default="60/minute;1000/hour;5000/day",
+        description="Requests allowed per self-service key, across REST and MCP.",
+    )
+    kg_api_self_service_max_concurrent: int = Field(
+        default=2,
+        ge=1,
+        description="Requests one self-service key may have in flight at once.",
+    )
+    kg_api_keys_per_ip_per_day: int = Field(
+        default=3,
+        ge=1,
+        description="Self-service keys one IP address may obtain per day.",
+    )
+    kg_api_active_keys_per_email: int = Field(
+        default=3,
+        ge=1,
+        description="Active self-service keys one e-mail address may hold.",
+    )
+    kg_api_ask_provider: str = Field(
+        default="openai",
+        description="Provider of the model that answers `ask` calls.",
+    )
+    kg_api_ask_model: str = Field(
+        default="gpt-5.4-mini",
+        description=(
+            "Model that answers `ask` calls. Fixed by the server, not chosen by "
+            "the caller, because the server pays for it."
+        ),
+    )
+
     # CORS
     allowed_origins: list[str] = Field(
         default=[
@@ -297,6 +403,12 @@ class Settings(BaseModel):
     def is_dev(self) -> bool:
         return self.env_settings.app_env == "development"
     
+    @property
+    def kg_api_key_db_file(self) -> Path:
+        return self.env_settings.kg_api_key_db_path or (
+            ConfigPaths.BASE_DIR / "data" / "kg_api_keys.sqlite3"
+        )
+
     @property
     def upload_size_max_bytes(self) -> int:
         return self.max_upload_size_mb * 1024 * 1024

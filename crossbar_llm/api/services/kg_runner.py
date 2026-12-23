@@ -27,6 +27,44 @@ KG_STEP_LABELS: dict[str, str] = {
 KG_FALLBACK_FAILURE = "The Knowledge Graph agent could not answer this question."
 
 
+def initial_kg_state(
+    *,
+    question: str,
+    execution_mode: str,
+    cypher_mode: str,
+    vector_index: str | None = None,
+    embedding: list[float] | None = None,
+) -> dict[str, Any]:
+    """The Cypher agent's input state for one new question."""
+    return {
+        "question": question,
+        # Reset per question. The session checkpointer carries every key
+        # forward between questions, and the relevance node skips itself
+        # when a verdict is already present — so a stale verdict here would
+        # silently apply the PREVIOUS question's relevance to this one.
+        "biological_relevance": None,
+        "resolved_entities": None,
+        "cypher_mode": cypher_mode,
+        "vector_index": vector_index,
+        "embedding": embedding,
+        "current_cypher": "",
+        "retry_count": 0,
+        "recent_questions": [],
+        "is_ok": False,
+        "cypher_attempts": [],
+        "no_valid_schema_path": False,
+        "execution_result": None,
+        "final_answer": None,
+        "web_search_used": False,
+        "web_search_result": None,
+        "nodes": [],
+        "node_properties": [],
+        "edges": [],
+        "edge_properties": [],
+        "execution_mode": execution_mode,
+    }
+
+
 async def stream_kg_graph(
     graph: CompiledStateGraph,
     graph_input: Any,

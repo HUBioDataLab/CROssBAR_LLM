@@ -1,11 +1,16 @@
 from functools import lru_cache
 
 from fastapi import HTTPException, status
+from neo4j.exceptions import DriverError, Neo4jError
 from pydantic import ValidationError
 
 from crossbar_llm.agent_tools.logging_config import get_logger
 from crossbar_llm.api.core.settings import Settings
 from crossbar_llm.api.services.agent_service import AgentService
+from crossbar_llm.api.services.kg_data_service import (
+    KgUnavailableError,
+    KnowledgeGraphService,
+)
 
 logger = get_logger(__name__)
 
@@ -46,4 +51,21 @@ def get_runtime_service() -> AgentService:
                 "The knowledge-graph backend is not configured, so chat and "
                 f"vector queries cannot run.{missing_hint}"
             ),
+        ) from exc
+
+
+@lru_cache()
+def get_kg_service() -> KnowledgeGraphService:
+    """The shared, read-only knowledge-graph service behind `/v1/kg` and `/mcp`."""
+    try:
+        return KnowledgeGraphService.from_config(Settings())
+    except (ValidationError, Neo4jError, DriverError, OSError) as exc:
+        logger.error(
+            "Knowledge-graph API service could not be configured",
+            event_type="kg_service_misconfigured",
+            component="deps.get_kg_service",
+            exc_info=exc,
+        )
+        raise KgUnavailableError(
+            "The knowledge graph is not configured on this server."
         ) from exc

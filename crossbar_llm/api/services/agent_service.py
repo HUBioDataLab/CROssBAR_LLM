@@ -59,6 +59,7 @@ from crossbar_llm.api.services.fileguard import FileGuard
 from crossbar_llm.api.services.kg_runner import (
     INTERRUPT_KEY,
     KG_STEP_LABELS,
+    initial_kg_state,
     kg_agent_result,
     stream_kg_graph,
 )
@@ -640,8 +641,8 @@ class AgentService:
             outcomes=outcomes,
         )
 
+    @staticmethod
     def _base_state(
-            self,
             *,
             question: str,
             execution_mode: str,
@@ -649,34 +650,13 @@ class AgentService:
             vector_index: str | None = None,
             embedding: list[float] | None = None
         ):
-
-        return {
-            "question": question,
-            # Reset per question. The session checkpointer carries every key
-            # forward between questions, and the relevance node skips itself
-            # when a verdict is already present — so a stale verdict here would
-            # silently apply the PREVIOUS question's relevance to this one.
-            "biological_relevance": None,
-            "resolved_entities": None,
-            "cypher_mode": cypher_mode,
-            "vector_index": vector_index,
-            "embedding": embedding,
-            "current_cypher": "",
-            "retry_count": 0,
-            "recent_questions": [],
-            "is_ok": False,
-            "cypher_attempts": [],
-            "no_valid_schema_path": False,
-            "execution_result": None,
-            "final_answer": None,
-            "web_search_used": False,
-            "web_search_result": None,
-            "nodes": [],
-            "node_properties": [],
-            "edges": [],
-            "edge_properties": [],
-            "execution_mode": execution_mode,
-        }
+        return initial_kg_state(
+            question=question,
+            execution_mode=execution_mode,
+            cypher_mode=cypher_mode,
+            vector_index=vector_index,
+            embedding=embedding,
+        )
 
     async def run_db(
             self,
