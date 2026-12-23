@@ -223,4 +223,24 @@ export const streamVectorUploadSearch = (sessionId, body, embeddingFile, options
 export const streamResume = (sessionId, body, options) =>
   postEventStream(sessionPath(sessionId, '/resume/stream'), { json: body }, options);
 
+/* ------------------------- programmatic KG API ---------------------------- */
+
+/** Base URL other programs use for the REST API and the MCP endpoint. */
+export const API_BASE_URL = baseURL;
+
+/** GET /v1/kg/info — what the programmatic API offers and whether keys can be issued. */
+export const getKgApiInfo = async () => {
+  const response = await instance.get('/v1/kg/info');
+  return response.data;
+};
+
+/**
+ * POST /v1/kg/keys — issue a self-service API key.
+ * Body: { name, email, purpose, accept_terms: true }. The secret is in this response only.
+ */
+export const requestApiKey = async (body, config) => {
+  const response = await instance.post('/v1/kg/keys', body, config);
+  return response.data;
+};
+
 export default instance;

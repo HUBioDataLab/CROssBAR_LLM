@@ -393,6 +393,22 @@ RETURN p`,
                       Learn More
                     </Button>
                   </Box>
+                  <Button
+                    variant="text"
+                    size="small"
+                    onClick={() => handleTabChange(null, 'developers')}
+                    endIcon={<ArrowForwardIcon sx={{ fontSize: '1rem !important' }} />}
+                    sx={{
+                      mt: 2.5,
+                      px: 0,
+                      textTransform: 'none',
+                      fontWeight: 600,
+                      color: 'text.secondary',
+                      '&:hover': { color: 'primary.main', backgroundColor: 'transparent' },
+                    }}
+                  >
+                    Building something? Use the graph from your code via REST or MCP
+                  </Button>
                 </Box>
               </Fade>
             </Grid>

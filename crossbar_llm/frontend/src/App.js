@@ -34,14 +34,32 @@ import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import AddIcon from '@mui/icons-material/Add';
+import TerminalRoundedIcon from '@mui/icons-material/TerminalRounded';
 import { getTheme } from './theme';
 import About from './components/About';
 import Home from './components/Home';
 import ChatLayout from './components/ChatLayout';
+import Developers from './components/developers/Developers';
 import { createSession, deleteSession } from './services/api';
 
+const DEVELOPERS_TAB = 'developers';
+
+/** Keep `#developers` in the address bar while that tab is open, so it can be shared. */
+function syncDevelopersHash(tab) {
+  const { pathname, search, hash } = window.location;
+  const wanted = tab === DEVELOPERS_TAB ? `#${DEVELOPERS_TAB}` : '';
+  if (hash !== wanted) {
+    window.history.replaceState(window.history.state, '', `${pathname}${search}${wanted}`);
+  }
+}
+
+/** A shared link to the developer page (…/#developers) opens it directly. */
+function initialTab() {
+  return window.location.hash === `#${DEVELOPERS_TAB}` ? DEVELOPERS_TAB : 'home';
+}
+
 function App() {
-  const [tabValue, setTabValue] = useState('home');
+  const [tabValue, setTabValue] = useState(initialTab);
   const [queryResult, setQueryResult] = useState(null);
   const [executionResult, setExecutionResult] = useState(null);
   const [showAboutModal, setShowAboutModal] = useState(false);
@@ -91,13 +109,15 @@ function App() {
   useEffect(() => {
     const navigationType = performance.getEntriesByType('navigation')[0].type;
 
-    if ((navigationType === 'navigate' || navigationType === 'reload') && !localStorage.getItem('hasVisited')) {
+    const opensDevelopers = initialTab() === DEVELOPERS_TAB;
+
+    if (!opensDevelopers && (navigationType === 'navigate' || navigationType === 'reload') && !localStorage.getItem('hasVisited')) {
       setShowAboutModal(true);
       localStorage.setItem('hasVisited', 'true');
     }
 
-    // Always set the tab to home when the app loads
-    setTabValue('home');
+    // Otherwise the app always opens on the home tab.
+    setTabValue(initialTab());
 
     // Check if there's a prefilled query from the home page
     const prefillQuery = localStorage.getItem('prefillQuery');
@@ -110,6 +130,7 @@ function App() {
 
   const handleTabChange = (event, newValue) => {
     setTabValue(newValue);
+    syncDevelopersHash(newValue);
     setQueryResult(null);
     setExecutionResult(null);
     setDrawerOpen(false);
@@ -250,6 +271,14 @@ function App() {
           <Fade in={true} timeout={500}>
             <Box>
               <About />
+            </Box>
+          </Fade>
+        );
+      case DEVELOPERS_TAB:
+        return (
+          <Fade in={true} timeout={500}>
+            <Box>
+              <Developers />
             </Box>
           </Fade>
         );
@@ -419,6 +448,48 @@ function App() {
                     ? (theme.palette.mode === 'dark' ? '#64B5F6' : '#0071e3')
                     : 'inherit'
                 }}
+              />
+            </ListItemButton>
+          </ListItem>
+
+          <ListItem disablePadding>
+            <ListItemButton
+              onClick={() => handleTabChange(null, DEVELOPERS_TAB)}
+              selected={tabValue === DEVELOPERS_TAB}
+              sx={{
+                borderRadius: '12px',
+                py: 1.5,
+                '&.Mui-selected': {
+                  backgroundColor: theme => theme.palette.mode === 'dark'
+                    ? 'rgba(100, 181, 246, 0.15)'
+                    : 'rgba(0, 113, 227, 0.08)',
+                  '&:hover': {
+                    backgroundColor: theme => theme.palette.mode === 'dark'
+                      ? 'rgba(100, 181, 246, 0.2)'
+                      : 'rgba(0, 113, 227, 0.12)',
+                  }
+                }
+              }}
+            >
+              <ListItemIcon sx={{
+                minWidth: 40,
+                color: tabValue === DEVELOPERS_TAB
+                  ? (theme.palette.mode === 'dark' ? '#64B5F6' : '#0071e3')
+                  : 'inherit'
+              }}>
+                <TerminalRoundedIcon />
+              </ListItemIcon>
+              <ListItemText
+                primary="API & MCP"
+                secondary="Use the graph from code"
+                primaryTypographyProps={{
+                  fontWeight: tabValue === DEVELOPERS_TAB ? 600 : 400,
+                  fontFamily: "'Poppins', 'Roboto', sans-serif",
+                  color: tabValue === DEVELOPERS_TAB
+                    ? (theme.palette.mode === 'dark' ? '#64B5F6' : '#0071e3')
+                    : 'inherit'
+                }}
+                secondaryTypographyProps={{ fontSize: '0.72rem' }}
               />
             </ListItemButton>
           </ListItem>
