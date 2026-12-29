@@ -16,7 +16,7 @@ OpenAI:
     - o3-mini
     - gpt-4.1-nano
   free_models:
-    - gpt-5-mini
+    - gpt-5.4-mini
 
 Anthropic:
   models:
