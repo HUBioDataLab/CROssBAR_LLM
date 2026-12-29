@@ -31,6 +31,12 @@ class EnvSettings(BaseSettings):
         default=None,
         alias="PAPERCLIP_DISABLE_REST",
     )
+    # Lets every visitor use the server's Paperclip key in production. Off by
+    # default, for instances with a limited audience.
+    paperclip_share_server_key: bool | None = Field(
+        default=None,
+        alias="PAPERCLIP_SHARE_SERVER_KEY",
+    )
     # Keys for the programmatic knowledge-graph API (REST `/v1/kg` and MCP
     # `/mcp`), comma separated, each `client-name:secret` (or a bare secret).
     # Unset means the programmatic API is switched off.
@@ -59,6 +65,7 @@ class EnvSettings(BaseSettings):
     @field_validator(
         "paperclip_api_key",
         "paperclip_disable_rest",
+        "paperclip_share_server_key",
         "kg_api_keys",
         "kg_api_key_db_path",
         "dashboard_proxy_secret",

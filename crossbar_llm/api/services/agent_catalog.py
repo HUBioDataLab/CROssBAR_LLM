@@ -15,10 +15,14 @@ PAPERCLIP_USER_KEY_REASON = "Enter your Paperclip API key to use this agent."
 def server_paperclip_key(settings: Settings) -> str | None:
     """The server's own Paperclip key, or None when users must bring theirs.
 
-    Production never spends the server's key: every user supplies their own,
-    so one account's quota is not shared by everyone who opens the site.
+    Production does not spend the server's key unless
+    `PAPERCLIP_SHARE_SERVER_KEY` is on: every user supplies their own, so one
+    account's quota is not shared by everyone who opens the site.
     """
-    if settings.env_settings.app_env == "production":
+    env_settings = settings.env_settings
+    if env_settings.app_env == "production" and not getattr(
+        env_settings, "paperclip_share_server_key", None
+    ):
         return None
     configured = settings.env_settings.paperclip_api_key
     if configured is not None and configured.get_secret_value().strip():

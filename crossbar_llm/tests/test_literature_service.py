@@ -8,6 +8,7 @@ from pydantic import SecretStr
 from crossbar_llm.agent_tools.callback_handler import UsageMetricsCallback
 from crossbar_llm.api.schemas.requests import DbSearchRequest
 from crossbar_llm.api.core.settings import Settings
+from crossbar_llm.api.services.agent_catalog import server_paperclip_key
 from crossbar_llm.api.services.literature_service import LiteratureService
 from crossbar_llm.paperclip_tools.adapter import PaperclipConfigError, PaperclipError
 
@@ -245,6 +246,18 @@ def test_production_never_uses_the_server_paperclip_key():
 
     with pytest.raises(PaperclipConfigError):
         service._get_paperclip_adapter()
+
+
+def test_production_uses_the_server_paperclip_key_when_shared():
+    settings = _settings()
+    settings.env_settings = SimpleNamespace(
+        app_env="production",
+        paperclip_api_key=SecretStr("server-key"),
+        paperclip_disable_rest=None,
+        paperclip_share_server_key=True,
+    )
+
+    assert server_paperclip_key(settings) == "server-key"
 
 
 @pytest.mark.asyncio
