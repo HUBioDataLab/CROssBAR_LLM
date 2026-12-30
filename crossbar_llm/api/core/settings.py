@@ -16,7 +16,7 @@ class EnvSettings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
-    app_env: Literal["development", "production"] = Field(default="development", alias="APP_ENV")
+    app_env: Literal["development", "production"] = Field(alias="APP_ENV")
     browser_cookie_secret: SecretStr = Field(alias="BROWSER_COOKIE_SECRET")
     rate_limit_ip_hash_secret: SecretStr = Field(alias="RATE_LIMIT_IP_HASH_SECRET")
     paperclip_api_key: SecretStr | None = Field(

@@ -102,8 +102,15 @@ const PAPERCLIP_KEY_STORAGE_KEY = 'crossbar_paperclip_api_key';
 const loadPaperclipAcknowledgement = () => readPaperclipAcknowledgement(localStorage);
 
 const loadPaperclipKey = () => {
+  // Remove keys saved persistently by older frontend versions.
   try {
-    return localStorage.getItem(PAPERCLIP_KEY_STORAGE_KEY) || '';
+    localStorage.removeItem(PAPERCLIP_KEY_STORAGE_KEY);
+  } catch {
+    // Cleanup is best-effort.
+  }
+
+  try {
+    return sessionStorage.getItem(PAPERCLIP_KEY_STORAGE_KEY) || '';
   } catch {
     return '';
   }
@@ -383,7 +390,10 @@ function ChatLayout({
 
   useEffect(() => {
     try {
-      localStorage.setItem(ENABLED_AGENTS_STORAGE_KEY, JSON.stringify(enabledAgents));
+      localStorage.setItem(
+        ENABLED_AGENTS_STORAGE_KEY,
+        JSON.stringify(enabledAgents),
+      );
     } catch {
       // Remembering the switches is a convenience; nothing breaks without it.
     }
@@ -391,10 +401,16 @@ function ChatLayout({
 
   useEffect(() => {
     try {
-      if (trimmedPaperclipKey) localStorage.setItem(PAPERCLIP_KEY_STORAGE_KEY, trimmedPaperclipKey);
-      else localStorage.removeItem(PAPERCLIP_KEY_STORAGE_KEY);
+      if (trimmedPaperclipKey) {
+        sessionStorage.setItem(
+          PAPERCLIP_KEY_STORAGE_KEY,
+          trimmedPaperclipKey,
+        );
+      } else {
+        sessionStorage.removeItem(PAPERCLIP_KEY_STORAGE_KEY);
+      }
     } catch {
-      // Without storage the key lasts only for this page load.
+      // If storage is unavailable, the key remains only in React memory.
     }
   }, [trimmedPaperclipKey]);
 
