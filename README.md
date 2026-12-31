@@ -104,7 +104,7 @@ uv run python scripts/neo4j/create_indexes.py
 Start the FastAPI backend from the repository root:
 
 ```bash
-uv run uvicorn crossbar_llm.api.main:app --host 127.0.0.1 --port 8001 --reload
+uv run uvicorn crossbar_llm.api.main:app --host 127.0.0.1 --port 8001 --reload --no-server-header
 ```
 
 Keep this terminal running while using the frontend.
@@ -235,7 +235,7 @@ npm install
 First, make sure the backend API is already running:
 
 ```bash
-uv run uvicorn crossbar_llm.api.main:app --host 127.0.0.1 --port 8001 --reload
+uv run uvicorn crossbar_llm.api.main:app --host 127.0.0.1 --port 8001 --reload --no-server-header
 ```
 
 Then, in a second terminal:

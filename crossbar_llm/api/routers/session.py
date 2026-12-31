@@ -1,7 +1,9 @@
 from fastapi import APIRouter, status, Request, Response, HTTPException, Depends
 
 from crossbar_llm.api.services.session_store import SessionStore
+from crossbar_llm.api.schemas.requests import SessionCreateRequest
 from crossbar_llm.api.schemas.responses import SessionCreateResponse
+from crossbar_llm.api.services.turnstile import verify_turnstile_token
 from crossbar_llm.api.services.session_store import session_store, SessionLimitExceededError, SessionNotFoundError
 from crossbar_llm.api.core.browser_identity import (
     BrowserIdentity,
@@ -10,20 +12,39 @@ from crossbar_llm.api.core.browser_identity import (
 )
 
 from crossbar_llm.api.core.rate_limit import limiter
+from crossbar_llm.api.core.settings import Settings
 
 router = APIRouter(
     prefix="/sessions",
     tags=["sessions"],
 )
 
+turnstile = Settings().env_settings
+
+@router.get("/config")
+async def get_session_config():
+    return {
+        "turnstile_enabled": turnstile.turnstile_enabled,
+        "turnstile_site_key": (
+            turnstile.turnstile_site_key if turnstile.turnstile_enabled else None
+        ),
+        "turnstile_action": Settings.CHAT_SESSION_ACTION if turnstile.turnstile_enabled else None,
+    }
+
+
 @router.post("", response_model=SessionCreateResponse)
 @limiter.limit("7/hour")
 async def create_session(
     request: Request,
     response: Response,
+    payload: SessionCreateRequest | None = None,
     identity: BrowserIdentity = Depends(get_or_create_browser_identity),
     store: SessionStore = Depends(session_store)
     ) -> SessionCreateResponse:
+
+    if turnstile.turnstile_enabled:
+        token = payload.turnstile_token if payload else None
+        await verify_turnstile_token(token, turnstile)
 
     try:
         session = store.create_session(browser_id=identity.browser_id)

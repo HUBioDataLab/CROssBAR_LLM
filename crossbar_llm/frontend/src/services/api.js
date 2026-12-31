@@ -44,9 +44,18 @@ export const getAgents = async () => {
 
 /* -------------------------------- sessions -------------------------------- */
 
-/** POST /sessions — create a server-side chat session. Returns { session_id }. */
-export const createSession = async () => {
-  const response = await instance.post('/sessions');
+/** GET /sessions/config — public browser verification settings. */
+export const getSessionConfig = async () => {
+  const response = await instance.get('/sessions/config');
+  return response.data;
+};
+
+/** POST /sessions — create a chat session, with a verification token when required. */
+export const createSession = async (turnstileToken) => {
+  const response = await instance.post(
+    '/sessions',
+    turnstileToken ? { turnstile_token: turnstileToken } : undefined,
+  );
   return response.data;
 };
 

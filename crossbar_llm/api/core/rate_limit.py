@@ -34,9 +34,16 @@ limiter = Limiter(
 
 
 def standard_rate_limits(func: Callable) -> Callable:
+    """
+    Count chat requests from the same IP together across routes.
+
+    For example, four requests to /db-search/query and two to
+    /db-search/query/stream use all six requests in the one-minute limit.
+    Each stream counts once, even if it sends multiple progress updates.
+    Vector searches, uploads, and resume requests use the same limits.
+    """
     for limit in settings.get_rate_limit_settings():
-        func = limiter.limit(limit)(func)
-    
+        func = limiter.shared_limit(limit, scope="chat_execution")(func)
     return func
 
    

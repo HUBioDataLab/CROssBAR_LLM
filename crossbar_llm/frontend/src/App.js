@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   ThemeProvider,
   CssBaseline,
@@ -8,6 +8,10 @@ import {
   Button,
   IconButton,
   Drawer,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   AppBar,
   Toolbar,
   Divider,
@@ -40,7 +44,8 @@ import About from './components/About';
 import Home from './components/Home';
 import ChatLayout from './components/ChatLayout';
 import Developers from './components/developers/Developers';
-import { createSession, deleteSession } from './services/api';
+import TurnstileWidget from './components/TurnstileWidget';
+import { createSession, deleteSession, getSessionConfig } from './services/api';
 
 const DEVELOPERS_TAB = 'developers';
 
@@ -72,6 +77,8 @@ function App() {
   // Server-managed chat session (created lazily when the user opens the chat tab)
   const [sessionId, setSessionId] = useState(() => sessionStorage.getItem('crossbar_session_id'));
   const [sessionError, setSessionError] = useState(null);
+  const [sessionChallenge, setSessionChallenge] = useState(null);
+  const sessionRequestPending = useRef(false);
   const [conversationHistory, setConversationHistory] = useState([]);
   // Each item: { question, cypherQuery, response, followUpQuestions, timestamp }
   const [pendingFollowUp, setPendingFollowUp] = useState(null); // Triggers auto-run
@@ -182,22 +189,45 @@ function App() {
   }, []);
 
   // Create a fresh server-side chat session and persist it to sessionStorage.
-  const createNewSession = useCallback(async () => {
+  const createNewSession = useCallback(async (turnstileToken) => {
+    if (sessionRequestPending.current) return null;
+    sessionRequestPending.current = true;
+    setSessionError(null);
     try {
-      const data = await createSession();
+      if (!turnstileToken) {
+        const config = await getSessionConfig();
+        if (config.turnstile_enabled) {
+          if (!config.turnstile_site_key || !config.turnstile_action) {
+            throw new Error('Missing browser verification configuration.');
+          }
+          setSessionChallenge(config);
+          return null;
+        }
+      }
+
+      const data = await createSession(turnstileToken);
       sessionStorage.setItem('crossbar_session_id', data.session_id);
       setSessionId(data.session_id);
-      setSessionError(null);
+      setSessionChallenge(null);
       return data.session_id;
     } catch (err) {
-      const status = err?.response?.status;
+      const detail = err?.response?.data?.detail;
+      setSessionChallenge(null);
       setSessionError(
-        status === 409
-          ? 'You have reached the maximum number of active sessions. Please wait a few minutes and try again.'
+        typeof detail === 'string'
+          ? detail
           : 'Could not start a chat session. Please try again.'
       );
       return null;
+    } finally {
+      sessionRequestPending.current = false;
     }
+  }, []);
+
+  const handleVerificationError = useCallback(() => {
+    if (sessionRequestPending.current) return;
+    setSessionChallenge(null);
+    setSessionError('Browser verification could not be completed. Try again to start a chat.');
   }, []);
 
   // Ensure a session exists before chatting (reuses a stored one if still valid).
@@ -251,6 +281,7 @@ function App() {
             setLlmType={setLlmType}
             sessionId={sessionId}
             sessionError={sessionError}
+            retrySession={ensureSession}
             conversationHistory={conversationHistory}
             addConversationTurn={addConversationTurn}
             startNewConversation={startNewConversation}
@@ -671,6 +702,26 @@ function App() {
 
   return (
     <ThemeProvider theme={theme}>
+      <Dialog
+        open={tabValue === 'query' && Boolean(sessionChallenge)}
+        onClose={handleVerificationError}
+        aria-labelledby="chat-verification-title"
+      >
+        <DialogTitle id="chat-verification-title">Verify to start a chat</DialogTitle>
+        <DialogContent>
+          {sessionChallenge && tabValue === 'query' && (
+            <TurnstileWidget
+              siteKey={sessionChallenge.turnstile_site_key}
+              action={sessionChallenge.turnstile_action}
+              onVerify={createNewSession}
+              onError={handleVerificationError}
+            />
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={handleVerificationError}>Cancel</Button>
+        </DialogActions>
+      </Dialog>
       <CssBaseline />
       <Box sx={{
         display: 'flex',

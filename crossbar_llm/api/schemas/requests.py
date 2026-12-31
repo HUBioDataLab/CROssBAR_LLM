@@ -9,6 +9,10 @@ from crossbar_llm.api.schemas.common import ExecutionControl, SearchMode
 from crossbar_llm.orchestrator.registry import AgentId
 
 
+class SessionCreateRequest(BaseModel):
+    turnstile_token: str | None = Field(default=None, max_length=2048)
+
+
 class AgentsConfig(BaseModel):
     """Which agents should run for this request.
 

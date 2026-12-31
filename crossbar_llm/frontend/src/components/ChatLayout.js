@@ -148,6 +148,7 @@ function ChatLayout({
   setLlmType,
   sessionId,
   sessionError,
+  retrySession,
   conversationHistory,
   addConversationTurn,
   startNewConversation,
@@ -1716,7 +1717,7 @@ function ChatLayout({
         </Box>
 
         {/* Error Display */}
-        {error && (
+        {(sessionError || error) && (
           <Box sx={{ px: 3, pb: 1 }}>
             <Paper
               elevation={0}
@@ -1727,7 +1728,8 @@ function ChatLayout({
                 border: `1px solid ${alpha(theme.palette.error.main, 0.3)}`,
               }}
             >
-              <Typography variant="body2" color="error">{error}</Typography>
+              <Typography variant="body2" color="error">{sessionError || error}</Typography>
+              {sessionError && <Button onClick={retrySession}>Try again</Button>}
             </Paper>
           </Box>
         )}

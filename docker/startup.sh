@@ -5,6 +5,7 @@ set -u
 # so --root-path only tells FastAPI its public prefix (OpenAPI/docs URLs).
 uvicorn crossbar_llm.api.main:app \
   --host 0.0.0.0 --port 8000 \
+  --no-server-header \
   --root-path "${CROSSBAR_ROOT_PATH}/api" \
   --proxy-headers --forwarded-allow-ips "${FORWARDED_ALLOW_IPS}" &
 

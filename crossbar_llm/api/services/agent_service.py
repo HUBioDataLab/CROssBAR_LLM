@@ -82,6 +82,7 @@ from crossbar_llm.api.services.session_store import (
     SessionStore,
     session_store,
 )
+from crossbar_llm.api.services.chat_concurrency_store import ChatConcurrencyStore, chat_concurrency_store
 from crossbar_llm.orchestrator.llm import build_chat_model
 from crossbar_llm.orchestrator.registry import AgentId, LITERATURE_AGENTS
 from crossbar_llm.orchestrator.router import (
@@ -106,12 +107,14 @@ class AgentService:
             self,
             settings: Settings = Settings(),
             session_store: SessionStore = session_store,
+            chat_concurrency_store: ChatConcurrencyStore = chat_concurrency_store,
             query_log: QueryLog | None = None,
         ):
 
         self.neo4j_config = Neo4jConfig()
         self.settings = settings
         self.session_store = session_store
+        self.chat_concurrency_store = chat_concurrency_store
         self.literature_service = LiteratureService(settings)
         self.query_log = query_log or QueryLog(settings.query_log_directory)
 
@@ -149,6 +152,20 @@ class AgentService:
             yield
         finally:
             self.session_store.release(session_id, browser_id)
+
+    @contextmanager
+    def _chat_run_slot(self):
+        """Hold one slot until the chat finishes, fails, or is cancelled."""
+        if not self.chat_concurrency_store.try_acquire():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Chat is busy right now. Please try again shortly.",
+            )
+
+        try:
+            yield
+        finally:
+            self.chat_concurrency_store.release()
 
     def _select_agents(self, payload: ModelConfigRequest) -> AgentSelection:
         unavailable = unavailable_reasons(self.settings, payload)
@@ -559,7 +576,7 @@ class AgentService:
             self.query_log.record(trace, response, error)
 
     async def _answer_question(self, **kwargs: Any) -> ChatResponse | PendingResumeResponse:
-        with self._exclusive(kwargs["session_id"], kwargs["browser_id"]):
+        with self._exclusive(kwargs["session_id"], kwargs["browser_id"]), self._chat_run_slot():
             trace = QueryTrace(
                 session_id=kwargs["session_id"],
                 browser_id=kwargs["browser_id"],
@@ -797,7 +814,7 @@ class AgentService:
             emit: EventSink | None = None,
         ) -> ChatResponse | PendingResumeResponse:
 
-        with self._exclusive(session_id, browser_id):
+        with self._exclusive(session_id, browser_id), self._chat_run_slot():
             trace = QueryTrace(
                 session_id=session_id,
                 browser_id=browser_id,

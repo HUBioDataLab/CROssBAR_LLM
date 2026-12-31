@@ -1,11 +1,11 @@
 from pathlib import Path
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic_settings import (
     BaseSettings,
     SettingsConfigDict
 )
-from pydantic import BaseModel, Field, SecretStr, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 
 from crossbar_llm.agent_tools.config import ConfigPaths
 
@@ -17,7 +17,14 @@ class EnvSettings(BaseSettings):
         extra="ignore",
     )
     app_env: Literal["development", "production"] = Field(alias="APP_ENV")
+
+    # Give staging its own cookie when it shares a hostname with production.
+    browser_cookie_name: str = Field(
+        default="browser_id",
+        alias="BROWSER_COOKIE_NAME",
+    )
     browser_cookie_secret: SecretStr = Field(alias="BROWSER_COOKIE_SECRET")
+
     rate_limit_ip_hash_secret: SecretStr = Field(alias="RATE_LIMIT_IP_HASH_SECRET")
     paperclip_api_key: SecretStr | None = Field(
         default=None,
@@ -62,6 +69,33 @@ class EnvSettings(BaseSettings):
     # already keeps on a volume.
     query_log_dir: Path | None = Field(default=None, alias="QUERY_LOG_DIR")
 
+
+    # Require browser verification before creating a new public chat session.
+    turnstile_enabled: bool = Field(default=False, alias="TURNSTILE_ENABLED")
+    turnstile_site_key: str | None = Field(default=None, alias="TURNSTILE_SITE_KEY")
+    turnstile_secret_key: SecretStr | None = Field(
+        default=None, alias="TURNSTILE_SECRET_KEY"
+    )
+    turnstile_hostname: str | None = Field(default=None, alias="TURNSTILE_HOSTNAME")
+
+    @model_validator(mode="after")
+    def require_turnstile_settings_when_enabled(self):
+        if not self.turnstile_enabled:
+            return self
+
+        if not (
+            self.turnstile_site_key
+            and self.turnstile_site_key.strip()
+            and self.turnstile_secret_key
+            and self.turnstile_secret_key.get_secret_value().strip()
+            and self.turnstile_hostname
+            and self.turnstile_hostname.strip()
+        ):
+            raise ValueError(
+                "Enabling Turnstile requires a site key, secret key, and hostname."
+            )
+        return self
+
     @field_validator(
         "paperclip_api_key",
         "paperclip_disable_rest",
@@ -70,6 +104,9 @@ class EnvSettings(BaseSettings):
         "kg_api_key_db_path",
         "dashboard_proxy_secret",
         "query_log_dir",
+        "turnstile_site_key",
+        "turnstile_secret_key",
+        "turnstile_hostname",
         mode="before",
     )
     @classmethod
@@ -92,8 +129,13 @@ class EnvSettings(BaseSettings):
             return False
         return value
 
-
 class Settings(BaseModel):
+    # FastAPI sends the browser's verification token to this Cloudflare endpoint.
+    SITEVERIFY_URL: ClassVar[str] = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+
+    # The widget tags its token with this action for the chat session endpoint.
+    CHAT_SESSION_ACTION: ClassVar[str] = "create_chat_session"
+
     # Env
     env_settings: EnvSettings = Field(default_factory=EnvSettings)
 
@@ -132,8 +174,20 @@ class Settings(BaseModel):
         description="Maximum number of concurrent sessions allowed per user. If exceeded, the oldest session will be removed."
     )
 
+    chat_max_concurrent_runs: int = Field(
+        default=8,
+        ge=1,
+        description=(
+            "Maximum number of chat requests one API worker can run at once. "
+            "When all slots are taken, new chat requests receive a busy response."
+        ),
+    )
+
     # Browser cookie settings
-    browser_cookie_name: str = "browser_id"
+    @property
+    def browser_cookie_name(self) -> str:
+        return self.env_settings.browser_cookie_name
+
     browser_cookie_secure: bool = Field(
         default=True,
         description="Whether the browser cookie should be marked as secure (HTTPS only)."
