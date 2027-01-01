@@ -50,7 +50,7 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import LightbulbOutlinedIcon from '@mui/icons-material/LightbulbOutlined';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import TuneIcon from '@mui/icons-material/Tune';
-import VpnKeyIcon from '@mui/icons-material/VpnKey';
+import KeyIcon from '@mui/icons-material/Key';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
@@ -2209,13 +2209,12 @@ function ChatLayout({
                     fullWidth
                     size="small"
                     autoComplete="off"
-                    label={`${providerName} API key${needsLlmKey ? '' : ' (optional)'}`}
-                    placeholder="Paste your key"
-                    InputLabelProps={{ shrink: true }}
+                    label="API Key"
+                    InputLabelProps={{ shrink: true, required: false }}
                     InputProps={{
                       startAdornment: (
                         <InputAdornment position="start">
-                          <VpnKeyIcon fontSize="small" />
+                          <KeyIcon fontSize="small" />
                         </InputAdornment>
                       ),
                     }}
@@ -2224,8 +2223,8 @@ function ChatLayout({
                     onChange={(e) => setLlmKeys((prev) => ({ ...prev, [provider]: e.target.value }))}
                     inputProps={{ spellCheck: false, maxLength: 512 }}
                     helperText={needsLlmKey
-                      ? 'Questions run on your own key and are billed to your account. It is kept only in this browser tab and is not stored on our server.'
-                      : 'Leave empty to use our key. Your own key is kept only in this browser tab and is not stored on our server.'}
+                      ? `Questions run on your own ${providerName} key and are billed to your account. It is kept only in this browser tab and is not stored on our server.`
+                      : `Optional. Leave empty to use our ${providerName} key. Your own key is kept only in this browser tab and is not stored on our server.`}
                     sx={{ mb: 2 }}
                   />
                 )}
