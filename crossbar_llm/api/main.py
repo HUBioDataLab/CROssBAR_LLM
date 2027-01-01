@@ -39,12 +39,15 @@ def _provider(dependency):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    mcp_server = build_mcp_server(
-        _provider(get_kg_service),
-        _provider(get_api_access),
-        ask_enabled=settings.env_settings.kg_api_ask_enabled,
-    )
-    async with run_mcp_server(app, mcp_server):
+    if settings.env_settings.kg_api_enabled:
+        mcp_server = build_mcp_server(
+            _provider(get_kg_service),
+            _provider(get_api_access),
+            ask_enabled=settings.env_settings.kg_api_ask_enabled,
+        )
+        async with run_mcp_server(app, mcp_server):
+            yield
+    else:
         yield
     if get_kg_service.cache_info().currsize:
         get_kg_service().close()
@@ -112,14 +115,17 @@ app.include_router(
 )
 
 # Programmatic access for other programs (BioAgents, notebooks, MCP clients):
-# bearer-key authenticated, see api/core/api_keys.py.
-app.include_router(
-    kg_keys_router
-)
-app.include_router(
-    kg_router
-)
-register_kg_error_handlers(app)
+# bearer-key authenticated, see api/core/api_keys.py. Without KG_API_ENABLED none
+# of these routes exist, and the website hides its page when /v1/kg/info is missing.
+if settings.env_settings.kg_api_enabled:
+    app.include_router(
+        kg_keys_router
+    )
+    app.include_router(
+        kg_router
+    )
+    register_kg_error_handlers(app)
+    app.router.routes.append(Route(MCP_PATH, endpoint=McpHttpEndpoint(_provider(get_api_access))))
 # Operator dashboard data (API keys, chat records); see the modules for how
 # they are protected.
 app.include_router(
@@ -128,5 +134,4 @@ app.include_router(
 app.include_router(
     dashboard_logs_router
 )
-app.router.routes.append(Route(MCP_PATH, endpoint=McpHttpEndpoint(_provider(get_api_access))))
 

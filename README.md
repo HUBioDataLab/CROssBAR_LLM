@@ -76,6 +76,7 @@ NEO4J_URI=
 APP_ENV=
 BROWSER_COOKIE_SECRET=
 RATE_LIMIT_IP_HASH_SECRET=
+KG_API_ENABLED=
 KG_API_KEYS=
 KG_API_ASK_ENABLED=
 ```
@@ -118,11 +119,15 @@ notebooks, scripts, any MCP client) in two equivalent forms:
 - **MCP** at `/mcp` (Streamable HTTP, stateless, JSON responses), for agent
   frameworks and assistants that speak the Model Context Protocol.
 
-Both use the same service, API keys and per-key limits. They are off until
-there is a way to get a key: operator keys in `KG_API_KEYS`, self-service keys,
-or both.
+Both use the same service, API keys and per-key limits. One switch turns on
+REST, MCP and the website's *API & MCP* page together. Without it all three are off:
 
-**Operator keys** are comma-separated `client-name:secret` pairs (secrets of at
+```text
+KG_API_ENABLED=true
+KG_API_KEY_DB_PATH=/app/data/kg_api_keys.sqlite3   # optional; on a persistent volume
+```
+
+**Operator keys** are optional, comma-separated `client-name:secret` pairs (secrets of at
 least 16 characters, e.g. `openssl rand -hex 32`):
 
 ```text
@@ -134,12 +139,7 @@ Each gets `Settings.kg_api_rate_limit` (default 120/min) and at most
 
 **Self-service keys** are issued on the website's *API & MCP* page (also
 reachable as `…/#developers`), which explains the API and shows setup snippets
-for cURL, Python, Claude Code and other MCP clients. Turn them on with:
-
-```text
-KG_API_SELF_SERVICE_ENABLED=true
-KG_API_KEY_DB_PATH=/app/data/kg_api_keys.sqlite3   # optional; on a persistent volume
-```
+for cURL, Python, Claude Code and other MCP clients.
 
 A visitor gives a name, e-mail and purpose (not verified) and gets a
 `cbk_…` key at once, shown only that one time; only its SHA-256 digest is

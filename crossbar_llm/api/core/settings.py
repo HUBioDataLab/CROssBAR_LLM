@@ -44,18 +44,16 @@ class EnvSettings(BaseSettings):
         default=None,
         alias="PAPERCLIP_SHARE_SERVER_KEY",
     )
-    # Keys for the programmatic knowledge-graph API (REST `/v1/kg` and MCP
-    # `/mcp`), comma separated, each `client-name:secret` (or a bare secret).
-    # Unset means the programmatic API is switched off.
+    # The one switch for the programmatic knowledge-graph API: REST `/v1/kg`, MCP
+    # `/mcp`, and the website's "API & MCP" page where visitors get a key.
+    # Needs KG_API_KEY_DB_PATH on a persistent volume, or keys vanish on redeploy.
+    kg_api_enabled: bool = Field(default=False, alias="KG_API_ENABLED")
+    # Optional extra keys with higher limits, comma separated, each
+    # `client-name:secret` (or a bare secret). Ignored while the API is off.
     kg_api_keys: SecretStr | None = Field(default=None, alias="KG_API_KEYS")
     # `ask` runs the LLM Cypher agent on the server's own provider keys, so it
     # is opt-in separately from the free, deterministic endpoints.
     kg_api_ask_enabled: bool = Field(default=False, alias="KG_API_ASK_ENABLED")
-    # Lets visitors get their own key from the website (lower limits, no `ask`).
-    # Needs KG_API_KEY_DB_PATH on a persistent volume, or keys vanish on redeploy.
-    kg_api_self_service_enabled: bool = Field(
-        default=False, alias="KG_API_SELF_SERVICE_ENABLED"
-    )
     kg_api_key_db_path: Path | None = Field(default=None, alias="KG_API_KEY_DB_PATH")
     # Shared secret the reverse proxy adds as `X-Dashboard-Proxy-Secret` on its
     # OAuth-protected dashboard route only. The dashboard API is also reachable
@@ -121,7 +119,7 @@ class EnvSettings(BaseSettings):
             return None
         return value
 
-    @field_validator("kg_api_ask_enabled", "kg_api_self_service_enabled", mode="before")
+    @field_validator("kg_api_enabled", "kg_api_ask_enabled", mode="before")
     @classmethod
     def _blank_is_off(cls, value):
         """A blank flag (as shipped in `.env.example`) means off."""

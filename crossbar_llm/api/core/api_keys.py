@@ -140,14 +140,14 @@ class ApiAccess:
 
     @classmethod
     def from_settings(cls, settings: Settings) -> ApiAccess:
-        raw = settings.env_settings.kg_api_keys
-        self_service = settings.env_settings.kg_api_self_service_enabled
+        enabled = settings.env_settings.kg_api_enabled
+        raw = settings.env_settings.kg_api_keys if enabled else None
         return cls(
             parse_api_keys(raw.get_secret_value() if raw else None),
             rate_limit=settings.kg_api_rate_limit,
             ask_rate_limit=settings.kg_api_ask_rate_limit,
             max_concurrent=settings.kg_api_max_concurrent_per_key,
-            store=ApiKeyStore(settings.kg_api_key_db_file) if self_service else None,
+            store=ApiKeyStore(settings.kg_api_key_db_file) if enabled else None,
             self_service=TierLimits(
                 rate_limit=settings.kg_api_self_service_rate_limit,
                 max_concurrent=settings.kg_api_self_service_max_concurrent,

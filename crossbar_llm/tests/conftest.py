@@ -17,6 +17,8 @@ import pytest
 
 os.environ.setdefault("BROWSER_COOKIE_SECRET", "test-browser-secret")
 os.environ.setdefault("RATE_LIMIT_IP_HASH_SECRET", "test-rate-limit-secret")
+# The app registers the REST and MCP routes at import, and only when this is on.
+os.environ.setdefault("KG_API_ENABLED", "true")
 # Services built at import write chat records; keep them out of the repo tree.
 os.environ.setdefault("QUERY_LOG_DIR", tempfile.mkdtemp(prefix="crossbar-query-log-"))
 

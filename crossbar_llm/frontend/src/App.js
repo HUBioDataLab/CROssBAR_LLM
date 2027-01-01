@@ -45,7 +45,7 @@ import Home from './components/Home';
 import ChatLayout from './components/ChatLayout';
 import Developers from './components/developers/Developers';
 import TurnstileWidget from './components/TurnstileWidget';
-import { createSession, deleteSession, getSessionConfig } from './services/api';
+import { createSession, deleteSession, getKgApiInfo, getSessionConfig } from './services/api';
 
 const DEVELOPERS_TAB = 'developers';
 
@@ -65,6 +65,8 @@ function initialTab() {
 
 function App() {
   const [tabValue, setTabValue] = useState(initialTab);
+  // The API & MCP page exists only where the server has the API (KG_API_ENABLED).
+  const [hasKgApi, setHasKgApi] = useState(false);
   const [queryResult, setQueryResult] = useState(null);
   const [executionResult, setExecutionResult] = useState(null);
   const [showAboutModal, setShowAboutModal] = useState(false);
@@ -134,6 +136,15 @@ function App() {
     }
   }, []);
 
+  useEffect(() => {
+    const closeDevelopers = () => {
+      setTabValue((tab) => (tab === DEVELOPERS_TAB ? 'home' : tab));
+      syncDevelopersHash('home');
+    };
+    getKgApiInfo()
+      .then(() => setHasKgApi(true))
+      .catch(closeDevelopers);
+  }, []);
 
   const handleTabChange = (event, newValue) => {
     setTabValue(newValue);
@@ -268,7 +279,7 @@ function App() {
         return (
           <Fade in={true} timeout={500}>
             <Box>
-              <Home handleTabChange={handleTabChange} />
+              <Home handleTabChange={handleTabChange} hasKgApi={hasKgApi} />
             </Box>
           </Fade>
         );
@@ -306,7 +317,7 @@ function App() {
           </Fade>
         );
       case DEVELOPERS_TAB:
-        return (
+        return hasKgApi && (
           <Fade in={true} timeout={500}>
             <Box>
               <Developers />
@@ -483,47 +494,49 @@ function App() {
             </ListItemButton>
           </ListItem>
 
-          <ListItem disablePadding>
-            <ListItemButton
-              onClick={() => handleTabChange(null, DEVELOPERS_TAB)}
-              selected={tabValue === DEVELOPERS_TAB}
-              sx={{
-                borderRadius: '12px',
-                py: 1.5,
-                '&.Mui-selected': {
-                  backgroundColor: theme => theme.palette.mode === 'dark'
-                    ? 'rgba(100, 181, 246, 0.15)'
-                    : 'rgba(0, 113, 227, 0.08)',
-                  '&:hover': {
+          {hasKgApi && (
+            <ListItem disablePadding>
+              <ListItemButton
+                onClick={() => handleTabChange(null, DEVELOPERS_TAB)}
+                selected={tabValue === DEVELOPERS_TAB}
+                sx={{
+                  borderRadius: '12px',
+                  py: 1.5,
+                  '&.Mui-selected': {
                     backgroundColor: theme => theme.palette.mode === 'dark'
-                      ? 'rgba(100, 181, 246, 0.2)'
-                      : 'rgba(0, 113, 227, 0.12)',
+                      ? 'rgba(100, 181, 246, 0.15)'
+                      : 'rgba(0, 113, 227, 0.08)',
+                    '&:hover': {
+                      backgroundColor: theme => theme.palette.mode === 'dark'
+                        ? 'rgba(100, 181, 246, 0.2)'
+                        : 'rgba(0, 113, 227, 0.12)',
+                    }
                   }
-                }
-              }}
-            >
-              <ListItemIcon sx={{
-                minWidth: 40,
-                color: tabValue === DEVELOPERS_TAB
-                  ? (theme.palette.mode === 'dark' ? '#64B5F6' : '#0071e3')
-                  : 'inherit'
-              }}>
-                <TerminalRoundedIcon />
-              </ListItemIcon>
-              <ListItemText
-                primary="API & MCP"
-                secondary="Use the graph from code"
-                primaryTypographyProps={{
-                  fontWeight: tabValue === DEVELOPERS_TAB ? 600 : 400,
-                  fontFamily: "'Poppins', 'Roboto', sans-serif",
+                }}
+              >
+                <ListItemIcon sx={{
+                  minWidth: 40,
                   color: tabValue === DEVELOPERS_TAB
                     ? (theme.palette.mode === 'dark' ? '#64B5F6' : '#0071e3')
                     : 'inherit'
-                }}
-                secondaryTypographyProps={{ fontSize: '0.72rem' }}
-              />
-            </ListItemButton>
-          </ListItem>
+                }}>
+                  <TerminalRoundedIcon />
+                </ListItemIcon>
+                <ListItemText
+                  primary="API & MCP"
+                  secondary="Use the graph from code"
+                  primaryTypographyProps={{
+                    fontWeight: tabValue === DEVELOPERS_TAB ? 600 : 400,
+                    fontFamily: "'Poppins', 'Roboto', sans-serif",
+                    color: tabValue === DEVELOPERS_TAB
+                      ? (theme.palette.mode === 'dark' ? '#64B5F6' : '#0071e3')
+                      : 'inherit'
+                  }}
+                  secondaryTypographyProps={{ fontSize: '0.72rem' }}
+                />
+              </ListItemButton>
+            </ListItem>
+          )}
         </List>
       </Box>
 

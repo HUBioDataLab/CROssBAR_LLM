@@ -1,4 +1,8 @@
 """API keys and per-key rate limits of the programmatic knowledge-graph API."""
+import os
+import subprocess
+import sys
+
 import pytest
 
 from crossbar_llm.api.core.api_keys import (
@@ -127,3 +131,38 @@ def test_concurrent_slots_are_per_key_and_released():
         raise RuntimeError("boom")
     with access.slot(bioagents), access.slot(bioagents):
         pass
+
+
+@pytest.mark.parametrize("switch, is_on", [("true", True), ("false", False), ("", False)])
+def test_one_switch_turns_every_kind_of_key_on_or_off(monkeypatch, tmp_path, switch, is_on):
+    from crossbar_llm.api.core.settings import Settings
+
+    monkeypatch.setenv("KG_API_ENABLED", switch)
+    monkeypatch.setenv("KG_API_KEYS", "partner:0123456789abcdef0123")
+    monkeypatch.setenv("KG_API_KEY_DB_PATH", str(tmp_path / "keys.sqlite3"))
+
+    access = ApiAccess.from_settings(Settings())
+
+    assert access.enabled is is_on
+    assert (access.store is not None) is is_on
+    if is_on:
+        assert access.authenticate("Bearer 0123456789abcdef0123").name == "partner"
+    else:
+        with pytest.raises(AccessDeniedError):
+            access.authenticate("Bearer 0123456789abcdef0123")
+
+
+@pytest.mark.parametrize("switch, expected", [("true", "True"), ("false", "False")])
+def test_routes_exist_only_when_the_api_is_on(switch, expected):
+    # The app reads the switch at import, so each state needs its own process.
+    code = (
+        "from crossbar_llm.api.main import app\n"
+        "paths = [getattr(route, 'path', '') for route in app.router.routes]\n"
+        "print(any(p == '/mcp' or p.startswith('/v1/kg') for p in paths))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**os.environ, "KG_API_ENABLED": switch},
+        capture_output=True, text=True, check=True,
+    )
+    assert result.stdout.split()[-1] == expected
