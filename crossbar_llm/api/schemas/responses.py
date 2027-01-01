@@ -115,8 +115,12 @@ class AgentCatalogResponse(BaseModel):
 
 
 class ProviderModels(BaseModel):
+    # Display name, e.g. "OpenAI" for the runtime name "openai".
+    name: str
     models: list[str]
     free_models: list[str] = Field(default_factory=list)
+    # True when this server has no key of its own for the provider.
+    requires_user_key: bool = False
 
 
 class ModelsResponse(BaseModel):

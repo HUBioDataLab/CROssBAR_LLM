@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.language_models import BaseChatModel
+from pydantic import SecretStr
 
 from crossbar_llm.agent_tools.config import LLMConfig, ReasoningConfig
 from crossbar_llm.agent_tools.llm_factory import LLMFactory
@@ -21,6 +22,7 @@ def build_chat_model(
     temperature: float = 0.0,
     callbacks: list[BaseCallbackHandler] | None = None,
     reasoning: ReasoningConfig | None = None,
+    api_key: SecretStr | None = None,
 ) -> BaseChatModel:
     """Build a chat model for this agent.
 
@@ -34,6 +36,7 @@ def build_chat_model(
         temperature=temperature,
         callbacks=callbacks or [],
         reasoning=reasoning or ReasoningConfig(),
+        api_key=api_key,
     )
     return LLMFactory(config).get_base_model()
 

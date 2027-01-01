@@ -1,5 +1,5 @@
 from typing_extensions import Self
-from typing import Literal
+from typing import Annotated, Literal
 from pydantic import BaseModel, Field, SecretStr, model_validator, field_validator
 
 from fastapi import Form
@@ -44,10 +44,14 @@ class ModelConfigRequest(BaseModel):
     # The user's own Paperclip key. Required in production, where the server
     # does not spend its own; never logged or stored, used for this request only.
     paperclip_api_key: SecretStr | None = Field(default=None, max_length=512)
+    # The user's own key for `provider`. Same rules: this request only.
+    llm_api_key: SecretStr | None = Field(default=None, max_length=512)
 
-    @field_validator("paperclip_api_key", mode="before")
+    @field_validator("paperclip_api_key", "llm_api_key", mode="before")
     @classmethod
     def blank_key_is_unset(cls, value):
+        if isinstance(value, SecretStr):
+            value = value.get_secret_value()
         if isinstance(value, str):
             return value.strip() or None
         return value
@@ -96,6 +100,7 @@ class UploadVectorSearchRequest(VectorSearchRequest):
         execution_mode: Literal[ExecutionControl.GENERATE_AND_RUN, ExecutionControl.GENERATE] = Form(ExecutionControl.GENERATE_AND_RUN),
         provider: str = Form(...),
         model: str = Form(...),
+        llm_api_key: Annotated[SecretStr | None, Form(max_length=512)] = None,
         top_k: int = Form(10),
         reasoning_enabled: bool = Form(False),
         reasoning_effort: Literal["low", "medium", "high"] | None = Form(None),
@@ -110,6 +115,7 @@ class UploadVectorSearchRequest(VectorSearchRequest):
             execution_mode=execution_mode,
             provider=provider,
             model=model,
+            llm_api_key=llm_api_key,
             top_k=top_k,
             reasoning_enabled=reasoning_enabled,
             reasoning_effort=reasoning_effort,

@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from crossbar_llm.agent_tools.config import ModelsConfig
 from crossbar_llm.api.schemas.responses import ModelsResponse, ProviderModels
+from crossbar_llm.api.services.llm_keys import server_has_llm_key
 
 router = APIRouter(
     prefix="/models",
@@ -28,8 +29,10 @@ async def list_models() -> ModelsResponse:
 
         free_models = sorted(provider_config.free_models)
         providers[runtime_name] = ProviderModels(
+            name=display_name,
             models=sorted(provider_config.models),
             free_models=free_models,
+            requires_user_key=not server_has_llm_key(runtime_name),
         )
 
         # Seed defaults from the first provider that offers a free model.

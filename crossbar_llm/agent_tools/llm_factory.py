@@ -6,7 +6,7 @@ from langchain_core.tools import BaseTool
 
 from .config import APIKeyConfig, LLMConfig, ModelsConfig, AgentConfig
 
-from pydantic import BaseModel, Field, FilePath, field_validator, validate_call
+from pydantic import BaseModel, Field, FilePath, SecretStr, field_validator, validate_call
 
 import yaml
 
@@ -99,6 +99,19 @@ class LLMFactory:
         self.models_config.validate_provider_model(self.models_config.provider_aliases[self.cfg.provider], self.cfg.model, raise_on_error=True)
         logger.debug("Validated model and provider configuration", event_type="config_validation", component="LLMFactory.__init__", params={"model": self.cfg.model, "provider": self.cfg.provider})
     
+    def _resolve_api_key(self, provider: str) -> SecretStr:
+        """The key for `provider`: the user's own when they sent one, else the server's."""
+        if self.cfg.api_key is not None:
+            if provider != self.cfg.provider:
+                raise ValueError(
+                    f"The user's API key is for '{self.cfg.provider}' and cannot be used for '{provider}'."
+                )
+            return self.cfg.api_key
+        return APIKeyConfig().get_api_key(
+            self.models_config.provider_aliases[provider],
+            self.models_config.provider_to_api_key_attr
+        )
+
     @validate_call(validate_return=True)
     def get_base_model(self, model_override: str = None) -> BaseChatModel:
         provider_override = None
@@ -109,10 +122,8 @@ class LLMFactory:
 
         kwargs = {
             "model": model_override or self.cfg.model,
-            "api_key": APIKeyConfig().get_api_key(
-                self.models_config.provider_aliases[provider_override or self.cfg.provider],
-                self.models_config.provider_to_api_key_attr
-            ).get_secret_value(),
+            # Kept as a SecretStr: log tracebacks print local variables.
+            "api_key": self._resolve_api_key(provider_override or self.cfg.provider),
             "timeout": self.cfg.timeout,
             "max_retries": self.cfg.max_retries,
             "temperature": self.cfg.temperature,
@@ -236,11 +247,20 @@ class LLMFactory:
     
     @validate_call
     def create_biological_relevance_validator_llm(self, model_name: str = AgentConfig().biological_relevance_validation_model) -> BaseChatModel:
-        model = self.get_base_model(model_override=model_name)
+        provider = AgentConfig().biological_relevance_validation_provider
+        if self.cfg.provider != provider and (
+            self.cfg.api_key is not None
+            or not APIKeyConfig().has_api_key(self.models_config.provider_aliases[provider])
+        ):
+            # There is no key for the usual checker model, so the chosen model checks.
+            provider = self.cfg.provider
+            model = self.get_base_model()
+        else:
+            model = self.get_base_model(model_override=model_name)
         model = self.get_with_structured_output_model(
             model=model, 
             schema=BiologicalRelevanceValidatorStrategy, 
-            overridden_provider=AgentConfig().biological_relevance_validation_provider
+            overridden_provider=provider
         )
         
         logger.debug("Created Biological Relevance Validator LLM with structured output", event_type="llm_creation", component="LLMFactory.create_biological_relevance_validator_llm")

@@ -144,6 +144,7 @@ class LiteratureService:
         return {
             "model": payload.model,
             "provider": payload.provider,
+            "api_key": payload.llm_api_key,
             "callbacks": [callback],
             "reasoning": ReasoningConfig(
                 enabled=payload.reasoning_enabled,

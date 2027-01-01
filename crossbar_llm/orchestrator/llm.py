@@ -14,7 +14,7 @@ from typing import Any, TypeVar
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.language_models import BaseChatModel
 from langchain_core.prompts import ChatPromptTemplate, HumanMessagePromptTemplate
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
 from crossbar_llm.agent_tools.config import LLMConfig, ReasoningConfig
 from crossbar_llm.agent_tools.llm_factory import LLMFactory
@@ -28,6 +28,7 @@ def build_chat_model(
     provider: str | None = None,
     callbacks: list[BaseCallbackHandler] | None = None,
     reasoning: ReasoningConfig | None = None,
+    api_key: SecretStr | None = None,
 ) -> BaseChatModel:
     """The user's model at temperature 0: routing and synthesis want stable output."""
     config = LLMConfig(
@@ -36,6 +37,7 @@ def build_chat_model(
         temperature=0.0,
         callbacks=callbacks or [],
         reasoning=reasoning or ReasoningConfig(),
+        api_key=api_key,
     )
     return LLMFactory(config).get_base_model()
 

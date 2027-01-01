@@ -53,6 +53,12 @@ class APIKeyConfig(BaseSettings):
     groq_api_key: SecretStr | None = Field(default=None, alias="GROQ_API_KEY")
     openrouter_api_key: SecretStr | None = Field(default=None, alias="OPENROUTER_API_KEY")
 
+    def has_api_key(self, provider_resolved_name: str) -> bool:
+        """Whether this server has its own key for the provider."""
+        attr = ModelsConfig().provider_to_api_key_attr.get(provider_resolved_name)
+        key = getattr(self, attr, None) if attr else None
+        return bool(key and key.get_secret_value().strip())
+
     @validate_call(validate_return=True)
     def get_api_key(self, provider_resolved_name: str, provider_to_api_key_attr: dict[str, str]) -> Optional[SecretStr]:
 
@@ -248,6 +254,8 @@ class LLMConfig(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
     model: str
     provider: Optional[Literal["openai", "anthropic", "google_genai", "groq", "openrouter", "ollama"]] = None
+    # The user's own key for `provider`. Excluded so dumping the config to a log never shows it.
+    api_key: SecretStr | None = Field(default=None, exclude=True, repr=False)
     temperature: float = 1.
     timeout: Union[float, int, Timeout] = 90.0
     max_retries: int = 2

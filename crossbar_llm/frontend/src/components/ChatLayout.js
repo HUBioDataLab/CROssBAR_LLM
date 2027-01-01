@@ -5,6 +5,7 @@ import {
   Paper,
   Typography,
   TextField,
+  InputAdornment,
   IconButton,
   Tooltip,
   useTheme,
@@ -49,6 +50,7 @@ import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import LightbulbOutlinedIcon from '@mui/icons-material/LightbulbOutlined';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import TuneIcon from '@mui/icons-material/Tune';
+import VpnKeyIcon from '@mui/icons-material/VpnKey';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
@@ -94,6 +96,7 @@ import { loadSuggestions } from '../utils/loadSuggestions';
 import CitationMarkdown from './CitationMarkdown';
 import AgentAvatar from './agents/AgentAvatar';
 import { markdownSx } from '../utils/markdownStyles';
+import { llmKeyFor, loadLlmKeys, saveLlmKeys } from '../utils/llmKeys';
 
 const DRAWER_WIDTH = 420;
 const ENABLED_AGENTS_STORAGE_KEY = 'crossbar_enabled_agents';
@@ -185,6 +188,8 @@ function ChatLayout({
   const [paperclipConsentOpen, setPaperclipConsentOpen] = useState(false);
   const [serverAgentCatalog, setAgentCatalog] = useState(FALLBACK_CATALOG);
   const [paperclipKey, setPaperclipKey] = useState(loadPaperclipKey);
+  const [llmKeys, setLlmKeys] = useState(loadLlmKeys);
+  const llmKey = llmKeyFor(llmKeys, provider);
   const trimmedPaperclipKey = paperclipKey.trim();
   // An agent that needs the user's own key is available once one is entered.
   const agentCatalog = useMemo(
@@ -264,6 +269,9 @@ function ChatLayout({
 
   // Models state (provider -> { models, free_models })
   const [modelChoices, setModelChoices] = useState({});
+  // The server has no key of its own for this provider.
+  const needsLlmKey = Boolean(modelChoices[provider]?.requires_user_key);
+  const providerName = modelChoices[provider]?.name || provider;
   const [supportedModels, setSupportedModels] = useState([]);
   const [modelsLoaded, setModelsLoaded] = useState(false);
 
@@ -414,6 +422,10 @@ function ChatLayout({
       // If storage is unavailable, the key remains only in React memory.
     }
   }, [trimmedPaperclipKey]);
+
+  useEffect(() => {
+    saveLlmKeys(llmKeys);
+  }, [llmKeys]);
 
   // Database search runs every selected agent. Vector search is KG-only.
   const requestAgents = useMemo(() => (
@@ -635,10 +647,10 @@ function ChatLayout({
     setProgress(null);
   };
 
-  // Check if settings are valid (API keys are managed server-side now)
+  // Check if settings are valid (without a server key, the user's own is needed)
   const isSettingsValid = useCallback(() => {
-    return !!(provider && llmType);
-  }, [provider, llmType]);
+    return !!(provider && llmType && (llmKey || !needsLlmKey));
+  }, [provider, llmType, llmKey, needsLlmKey]);
 
   // Agents the paused question will run once its Cypher is approved.
   const pendingFollowers = (pendingPlan?.selected || []).filter((id) => id !== 'knowledge_graph');
@@ -693,8 +705,9 @@ function ChatLayout({
     ...(needsPaperclipKey && trimmedPaperclipKey && requestAgents.paperclip
       ? { paperclip_api_key: trimmedPaperclipKey }
       : {}),
+    ...(llmKey ? { llm_api_key: llmKey } : {}),
     ...overrides,
-  }), [provider, llmType, topK, reasoningEnabled, reasoningEffort, requestAgents, needsPaperclipKey, trimmedPaperclipKey]);
+  }), [provider, llmType, topK, reasoningEnabled, reasoningEffort, requestAgents, needsPaperclipKey, trimmedPaperclipKey, llmKey]);
 
   // Run the right streaming endpoint for the current mode + optional uploaded
   // vector file. Progress events go to `onEvent`; resolves with the response.
@@ -789,6 +802,24 @@ function ChatLayout({
     ));
   };
 
+  // Opens Model Settings and says what is missing. Every button that starts a
+  // model call goes through this, including "Run Query" on a reviewed query.
+  const hasValidSettings = () => {
+    if (isSettingsValid()) return true;
+    setExpandedSections(prev => ({ ...prev, settings: true }));
+    setError(provider && llmType
+      ? `Enter your own ${providerName} API key in Model Settings to ask a question.`
+      : 'Please configure model settings first');
+    return false;
+  };
+
+  // The server turned down the user's key: bring back the question and the key field.
+  const recoverFromKeyError = (err, userQuestion) => {
+    if (err?.response?.status !== 400 || !(llmKey || needsLlmKey)) return;
+    setExpandedSections(prev => ({ ...prev, settings: true }));
+    if (userQuestion) setQuestion((current) => current || userQuestion);
+  };
+
   // Checks shared by both ways of asking. Returns false (and says why) when
   // the question cannot be sent yet.
   const canAsk = () => {
@@ -796,11 +827,7 @@ function ChatLayout({
       setError('Chat session is not ready yet. Please wait a moment and try again.');
       return false;
     }
-    if (!isSettingsValid()) {
-      setExpandedSections(prev => ({ ...prev, settings: true }));
-      setError('Please configure model settings first');
-      return false;
-    }
+    if (!hasValidSettings()) return false;
     if (!hasRunnableAgent) {
       setExpandedSections(prev => ({ ...prev, agents: true }));
       setError('Enable at least one available agent in the Agents panel.');
@@ -879,6 +906,7 @@ function ChatLayout({
       } else {
         console.error('Error:', err);
         setError(getErrorMessage(err));
+        recoverFromKeyError(err, userQuestion);
         setPendingQuestion('');
         setPendingUserQuestion('');
       }
@@ -901,6 +929,7 @@ function ChatLayout({
       setError('Chat session is not ready yet. Please wait a moment and try again.');
       return;
     }
+    if (!hasValidSettings()) return;
 
     // Collapse example queries immediately when running (use flushSync to force immediate update)
     flushSync(() => {
@@ -955,6 +984,7 @@ function ChatLayout({
       } else {
         console.error('Error:', err);
         setError(getErrorMessage(err));
+        recoverFromKeyError(err);
         setPendingUserQuestion('');
       }
     } finally {
@@ -1009,6 +1039,7 @@ function ChatLayout({
       } else {
         console.error('Error:', err);
         setError(getErrorMessage(err));
+        recoverFromKeyError(err, userQuestion);
         setPendingUserQuestion('');
       }
     } finally {
@@ -2128,7 +2159,7 @@ function ChatLayout({
                   >
                     <MenuItem value=""><em>Select a provider</em></MenuItem>
                     {Object.keys(modelChoices).map((p) => (
-                      <MenuItem key={p} value={p}>{p}</MenuItem>
+                      <MenuItem key={p} value={p}>{modelChoices[p]?.name || p}</MenuItem>
                     ))}
                   </Select>
                 </FormControl>
@@ -2165,12 +2196,39 @@ function ChatLayout({
                               fontWeight: 700,
                             }}>★</Box>
                           )}
-                          {m}{isFreeModel ? ' (Free)' : ''}
+                          {m}{isFreeModel && !needsLlmKey ? ' (Free)' : ''}
                         </MenuItem>
                       );
                     })}
                   </Select>
                 </FormControl>
+
+                {provider && (
+                  <TextField
+                    type="password"
+                    fullWidth
+                    size="small"
+                    autoComplete="off"
+                    label={`${providerName} API key${needsLlmKey ? '' : ' (optional)'}`}
+                    placeholder="Paste your key"
+                    InputLabelProps={{ shrink: true }}
+                    InputProps={{
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <VpnKeyIcon fontSize="small" />
+                        </InputAdornment>
+                      ),
+                    }}
+                    required={needsLlmKey}
+                    value={llmKeys[provider] || ''}
+                    onChange={(e) => setLlmKeys((prev) => ({ ...prev, [provider]: e.target.value }))}
+                    inputProps={{ spellCheck: false, maxLength: 512 }}
+                    helperText={needsLlmKey
+                      ? 'Questions run on your own key and are billed to your account. It is kept only in this browser tab and is not stored on our server.'
+                      : 'Leave empty to use our key. Your own key is kept only in this browser tab and is not stored on our server.'}
+                    sx={{ mb: 2 }}
+                  />
+                )}
 
                 {/* Model Usage Note */}
                 <Paper
@@ -2184,7 +2242,7 @@ function ChatLayout({
                   }}
                 >
                   <Typography variant="body2" color="text.secondary">
-                    API keys are managed securely on the server — no key entry required. Models marked <strong>★</strong> are recommended for this agent. A single query can consume a large number of tokens due to multi-step reasoning.
+                    Models marked <strong>★</strong> are recommended for this agent. A single query can consume a large number of tokens due to multi-step reasoning.
                   </Typography>
                 </Paper>
 

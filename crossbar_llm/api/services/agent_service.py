@@ -82,6 +82,7 @@ from crossbar_llm.api.services.session_store import (
     SessionStore,
     session_store,
 )
+from crossbar_llm.api.services.llm_keys import require_llm_key, user_key_problem
 from crossbar_llm.api.services.chat_concurrency_store import ChatConcurrencyStore, chat_concurrency_store
 from crossbar_llm.orchestrator.llm import build_chat_model
 from crossbar_llm.orchestrator.registry import AgentId, LITERATURE_AGENTS
@@ -210,6 +211,7 @@ class AgentService:
         payload: ModelConfigRequest,
         emit: EventSink | None,
     ) -> RequestRun:
+        require_llm_key(payload)
         core_callback = UsageMetricsCallback(session_id=session_id)
         aux_callback = UsageMetricsCallback(session_id=session_id, strict=False)
         reasoning = ReasoningConfig(
@@ -226,6 +228,7 @@ class AgentService:
                 provider=payload.provider,
                 callbacks=[core_callback],
                 reasoning=reasoning,
+                api_key=payload.llm_api_key,
             ),
             core_callback=core_callback,
             aux_callback=aux_callback,
@@ -234,6 +237,7 @@ class AgentService:
                 provider=payload.provider,
                 callbacks=[aux_callback],
                 reasoning=reasoning,
+                api_key=payload.llm_api_key,
             ),
         )
 
@@ -313,18 +317,21 @@ class AgentService:
             graph, config = await asyncio.to_thread(self._build_kg_graph, run)
             state = await stream_kg_graph(graph, graph_input, config, on_step)
         except Exception as error:
+            key_problem = user_key_problem(error, run.payload)
             logger.error(
                 "Knowledge Graph agent failed",
                 event_type="kg_agent_failed",
                 component="AgentService._run_kg_agent",
                 error_type=type(error).__name__,
-                error=str(error),
-                exc_info=error,
+                # Providers can echo part of a rejected key in their message.
+                error=key_problem or str(error),
+                exc_info=None if key_problem else error,
             )
             result = AgentRunResult(
                 status="failed",
                 warnings=[
-                    (
+                    key_problem
+                    or (
                         f"The Knowledge Graph agent failed with {type(error).__name__}. "
                         "See the server logs for details."
                     )
@@ -395,9 +402,17 @@ class AgentService:
         history: list[ConversationTurn],
     ) -> tuple[dict[str, Any], AgentPlan]:
         """Validate relevance, then prepare the user-selected agent plan."""
-        verdict = await avalidate_biological_relevance(
-            LLMFactory(run.llm_config), question
-        )
+        try:
+            verdict = await avalidate_biological_relevance(
+                LLMFactory(run.llm_config), question
+            )
+        except Exception as error:
+            # The first model call of every question, so a bad key shows up here.
+            if problem := user_key_problem(error, run.payload):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=problem
+                ) from None
+            raise
 
         selected = tuple(selection.enabled)
         skipped: dict[AgentId, str] = {}
