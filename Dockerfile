@@ -3,13 +3,14 @@
 # The site is served behind a reverse proxy under a path prefix that the proxy STRIPS:
 #   https://<host>${PUBLIC_URL}/api/*  ->  container:8000/*   (uvicorn, FastAPI)
 #   https://<host>${PUBLIC_URL}/*      ->  container:8501/*   (static-web-server, React)
-# PUBLIC_URL is baked into the frontend at build time, so build one image per prefix.
+# One image serves any prefix: the frontend is built with a placeholder, and
+# docker/startup.sh puts CROSSBAR_ROOT_PATH in its place when the container starts.
+# The PUBLIC_URL build argument only sets the default for CROSSBAR_ROOT_PATH.
 
-ARG PUBLIC_URL=/llm-staging
+ARG PUBLIC_URL=/llm
 
 # ---------------------------------------------------------------- frontend build
 FROM node:22-bookworm AS frontend
-ARG PUBLIC_URL
 WORKDIR /frontend
 
 # package-lock.json pins one dependency to a git+ssh GitHub URL; there are no
@@ -23,7 +24,7 @@ COPY crossbar_llm/frontend/ ./
 # The server that builds this image is short on memory: skip source maps and cap node.
 ENV GENERATE_SOURCEMAP=false NODE_OPTIONS=--max-old-space-size=1536
 # CRA reads PUBLIC_URL for asset paths and REACT_APP_* for the API base URL.
-RUN PUBLIC_URL=$PUBLIC_URL REACT_APP_CROSSBAR_LLM_ROOT_PATH=$PUBLIC_URL npm run build
+RUN PUBLIC_URL=/__CROSSBAR_ROOT_PATH__ REACT_APP_CROSSBAR_LLM_ROOT_PATH=/__CROSSBAR_ROOT_PATH__ npm run build
 
 # ---------------------------------------------------------------- runtime
 FROM python:3.12.11-slim-bookworm

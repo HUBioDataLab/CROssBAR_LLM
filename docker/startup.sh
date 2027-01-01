@@ -1,6 +1,16 @@
 #!/bin/bash
 set -u
 
+# The frontend is built for a placeholder path; fill in this container's own one.
+# A restart finds nothing left to replace.
+if ! [[ "$CROSSBAR_ROOT_PATH" =~ ^(/[A-Za-z0-9._-]+)+$ ]]; then
+  echo "CROSSBAR_ROOT_PATH must look like /llm, got: '$CROSSBAR_ROOT_PATH'" >&2
+  exit 1
+fi
+grep -rlZ --include='*.html' --include='*.js' --include='*.css' --include='*.json' \
+  '/__CROSSBAR_ROOT_PATH__' /public \
+  | xargs -0 -r sed -i "s#/__CROSSBAR_ROOT_PATH__#${CROSSBAR_ROOT_PATH}#g"
+
 # Backend: FastAPI. The proxy strips "${CROSSBAR_ROOT_PATH}/api" before forwarding,
 # so --root-path only tells FastAPI its public prefix (OpenAPI/docs URLs).
 uvicorn crossbar_llm.api.main:app \

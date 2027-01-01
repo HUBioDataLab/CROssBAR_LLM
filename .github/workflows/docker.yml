@@ -1,22 +1,21 @@
-name: Docker (staging)
+name: Docker
 
-# Builds the crossbar_agent branch for https://crossbarv2.hubiodatalab.com/llm-staging.
-# Publishes ONLY the `staging` and `staging-<sha>` tags, so the image behind /llm
-# (`:main` / `:latest`, built from the main branch) is never touched.
+# Builds one image per commit. The same image serves every deployment: each
+# container sets its own path with CROSSBAR_ROOT_PATH (see the Dockerfile).
+# Servers deploy the `sha-<commit>` tag of the branch they follow.
 
 on:
   push:
-    branches: [ "crossbar_agent" ]
+    branches: [ "main", "crossbar_agent" ]
   workflow_dispatch:
 
 concurrency:
-  group: docker-staging
+  group: docker-${{ github.ref }}
   cancel-in-progress: true
 
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
-  PUBLIC_URL: /llm-staging
 
 jobs:
   build:
@@ -47,18 +46,17 @@ jobs:
           flavor: |
             latest=false
           tags: |
-            type=raw,value=staging
-            type=sha,prefix=staging-
+            type=sha,format=long
+            type=ref,event=branch
+            type=raw,value=staging,enable=${{ github.ref_name == 'crossbar_agent' }}
 
       - name: Build and push Docker image
         uses: docker/build-push-action@0565240e2d4ab88bba5387d719585280857ece09 # v5.0.0
         with:
           context: .
           push: true
-          build-args: |
-            PUBLIC_URL=${{ env.PUBLIC_URL }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=staging
-          cache-to: type=gha,scope=staging,mode=max
+          cache-from: type=gha,scope=image
+          cache-to: type=gha,scope=image,mode=max
           platforms: linux/amd64
