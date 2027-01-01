@@ -25,7 +25,8 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { Search as SearchIcon, Refresh as RefreshIcon } from '@mui/icons-material';
+import SearchIcon from '@mui/icons-material/Search';
+import RefreshIcon from '@mui/icons-material/Refresh';
 import { format, parseISO } from 'date-fns';
 import { tz } from '@date-fns/tz';
 import { getApiKeys, revokeApiKey } from '../services/api';

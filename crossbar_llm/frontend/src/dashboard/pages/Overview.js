@@ -12,13 +12,11 @@ import {
   Typography,
   useTheme,
 } from '@mui/material';
-import {
-  QueryStats as QueriesIcon,
-  CheckCircleOutline as SuccessIcon,
-  Speed as LatencyIcon,
-  Token as TokenIcon,
-  ErrorOutline as ErrorIcon,
-} from '@mui/icons-material';
+import QueriesIcon from '@mui/icons-material/QueryStats';
+import SuccessIcon from '@mui/icons-material/CheckCircleOutline';
+import LatencyIcon from '@mui/icons-material/Speed';
+import TokenIcon from '@mui/icons-material/Token';
+import ErrorIcon from '@mui/icons-material/ErrorOutline';
 import {
   AreaChart,
   Area,

@@ -20,6 +20,8 @@ COPY crossbar_llm/frontend/package.json crossbar_llm/frontend/package-lock.json 
 RUN npm ci --no-audit --no-fund
 
 COPY crossbar_llm/frontend/ ./
+# The server that builds this image is short on memory: skip source maps and cap node.
+ENV GENERATE_SOURCEMAP=false NODE_OPTIONS=--max-old-space-size=1536
 # CRA reads PUBLIC_URL for asset paths and REACT_APP_* for the API base URL.
 RUN PUBLIC_URL=$PUBLIC_URL REACT_APP_CROSSBAR_LLM_ROOT_PATH=$PUBLIC_URL npm run build
 

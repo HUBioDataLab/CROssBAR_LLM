@@ -21,16 +21,14 @@ import {
   Typography,
   useTheme,
 } from '@mui/material';
-import {
-  ArrowBack as BackIcon,
-  ContentCopy as CopyIcon,
-  CheckCircle as CompletedIcon,
-  Error as ErrorIcon,
-  Cancel as CancelledIcon,
-  HourglassEmpty as PendingIcon,
-  Schedule as DurationIcon,
-  Link as LinkIcon,
-} from '@mui/icons-material';
+import BackIcon from '@mui/icons-material/ArrowBack';
+import CopyIcon from '@mui/icons-material/ContentCopy';
+import CompletedIcon from '@mui/icons-material/CheckCircle';
+import ErrorIcon from '@mui/icons-material/Error';
+import CancelledIcon from '@mui/icons-material/Cancel';
+import PendingIcon from '@mui/icons-material/HourglassEmpty';
+import DurationIcon from '@mui/icons-material/Schedule';
+import LinkIcon from '@mui/icons-material/Link';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { getLogDetail } from '../services/api';

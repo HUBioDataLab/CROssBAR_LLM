@@ -18,17 +18,15 @@ import {
   Breadcrumbs,
   Link as MuiLink,
 } from '@mui/material';
-import {
-  Dashboard as DashboardIcon,
-  FormatListBulleted as LogsIcon,
-  DarkMode as DarkModeIcon,
-  LightMode as LightModeIcon,
-  ChevronLeft as CollapseIcon,
-  ChevronRight as ExpandIcon,
-  Menu as MenuIcon,
-  BarChart as BrandIcon,
-  VpnKey as ApiKeysIcon,
-} from '@mui/icons-material';
+import DashboardIcon from '@mui/icons-material/Dashboard';
+import LogsIcon from '@mui/icons-material/FormatListBulleted';
+import DarkModeIcon from '@mui/icons-material/DarkMode';
+import LightModeIcon from '@mui/icons-material/LightMode';
+import CollapseIcon from '@mui/icons-material/ChevronLeft';
+import ExpandIcon from '@mui/icons-material/ChevronRight';
+import MenuIcon from '@mui/icons-material/Menu';
+import BrandIcon from '@mui/icons-material/BarChart';
+import ApiKeysIcon from '@mui/icons-material/VpnKey';
 import { useColorMode } from '../DashboardApp';
 
 const DRAWER_WIDTH = 240;

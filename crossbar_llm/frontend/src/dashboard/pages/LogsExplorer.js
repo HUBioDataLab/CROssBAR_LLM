@@ -17,13 +17,11 @@ Card,
   useTheme,
 } from '@mui/material';
 import { DataGrid } from '@mui/x-data-grid';
-import {
-  Search as SearchIcon,
-  Download as DownloadIcon,
-  Refresh as RefreshIcon,
-  OpenInNew as OpenIcon,
-  Clear as ClearIcon,
-} from '@mui/icons-material';
+import SearchIcon from '@mui/icons-material/Search';
+import DownloadIcon from '@mui/icons-material/Download';
+import RefreshIcon from '@mui/icons-material/Refresh';
+import OpenIcon from '@mui/icons-material/OpenInNew';
+import ClearIcon from '@mui/icons-material/Clear';
 import { getLogs, getFilters } from '../services/api';
 import { searchTypeInfo, searchTypeLabel } from '../services/searchTypes';
 import { format, parseISO } from 'date-fns';
